@@ -39,7 +39,9 @@ if(window.AFRAME){
         var r=parseFloat(tg[i].dataset.r)||0.33; if(_w.distanceTo(p) < r+0.09){ this._hit=true; window.__boltHit(tg[i], _w.distanceTo(p)); return this.kill(); } } },
     kill:function(){ if(this.el.dataset.dead) return; this.el.dataset.dead='1';
       if(this.whoosh && window.__stopWhoosh) window.__stopWhoosh(this.whoosh);
-      if(!this._hit && window.__onBoltEnd){ try{ window.__onBoltEnd(this.data.owner, this.data.incoming); }catch(e){} }
+      if(!this._hit){ var p=this.el.object3D.position;
+        if(this.data.owner==='me' && window.__playerMissLand){ try{ window.__playerMissLand({x:p.x,y:p.y,z:p.z}); }catch(e){} }
+        if(window.__onBoltEnd){ try{ window.__onBoltEnd(this.data.owner, this.data.incoming); }catch(e){} } }
       if(this.el.parentNode) this.el.parentNode.removeChild(this.el); }
   });
   /* 석궁 모델 + 당기기(draw) 애니메이션. mount: hand(컨트롤러) | camera(모바일 화면중앙) */
@@ -81,6 +83,18 @@ if(window.AFRAME){
     tick:function(tm,dt){ if(window.__xbowPlaying===false || this.el.dataset.dead) return; var k=(dt||16)/1000; var sp=this.data.speed;
       if(this.data.type==='accel') sp*=(1+this.t*0.12); else if(this.data.type==='decel') sp*=Math.max(0.25,1-this.t*0.08);
       this.t+=k*sp; var p=this.el.object3D.position; p.x=this.bx+Math.sin(this.t)*this.data.ampx; p.y=this.by+(this.data.ampy?Math.sin(this.t*1.6)*this.data.ampy:0); }
+  });
+  /* 탄착 확대 뷰(스코프): 메인 렌더 후 두 번째 카메라로 우상단 작은 뷰포트에 탄착점을 확대 렌더 */
+  AFRAME.registerComponent('scope',{
+    init:function(){ this.active=false; this.cam=new THREE.PerspectiveCamera(15,1,0.1,1500); this.target=new THREE.Vector3(); this._p=new THREE.Vector3(); window.__scope=this; },
+    show:function(f){ this.target.set(f.x,f.y,f.z); this.active=true; },
+    hide:function(){ this.active=false; },
+    tock:function(){ if(!this.active) return; var se=this.el, r=se.renderer, main=se.camera; if(!r||!main) return;
+      main.getWorldPosition(this._p); this.cam.position.copy(this._p); this.cam.up.set(0,1,0); this.cam.lookAt(this.target); this.cam.updateMatrixWorld();
+      var W=se.clientWidth||window.innerWidth, H=se.clientHeight||window.innerHeight, sw=Math.round(Math.min(W,H)*0.34), m=14;
+      this.cam.aspect=1; this.cam.updateProjectionMatrix();
+      try{ r.setScissorTest(true); r.setViewport(W-sw-m, H-m-sw, sw, sw); r.setScissor(W-sw-m, H-m-sw, sw, sw); r.clearDepth(); r.render(se.object3D, this.cam);
+        r.setScissorTest(false); r.setViewport(0,0,W,H); }catch(e){ this.active=false; try{ r.setScissorTest(false); r.setViewport(0,0,W,H); }catch(e2){} } }
   });
   /* 정적 무대에 캔버스 텍스처 입히기: 씬 로드 후 1회 __skinScene 호출 */
   AFRAME.registerComponent('skin',{
@@ -126,6 +140,19 @@ if(window.AFRAME){
   #crosshair::before{left:12px;top:0;width:2px;height:26px}#crosshair::after{top:12px;left:0;height:2px;width:26px}
   /* 조준 지점까지 거리 표시 */
   #distLbl{position:fixed;transform:translate(-50%,0);z-index:11;color:#fff;font-size:.78rem;font-weight:bold;pointer-events:none;display:none;background:#0b0f17cc;border:1px solid #39527e;border-radius:7px;padding:1px 7px;text-shadow:0 1px 2px #000}
+  /* 모바일 발사버튼(꾹=충전, 떼면 발사) */
+  #fireBtn{position:fixed;right:24px;bottom:42px;z-index:12;display:none;width:94px;height:94px;border-radius:50%;
+    background:radial-gradient(circle at 38% 34%, #ff8a6a, #c0392b 72%);border:3px solid #ffd7c9;color:#fff;font-weight:bold;font-size:1.05rem;
+    box-shadow:0 4px 14px #0009;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:none}
+  #fireBtn.on{display:flex;align-items:center;justify-content:center}
+  #fireBtn:active{transform:scale(0.94);filter:brightness(1.12)}
+  /* 탄착 확대 뷰 테두리 + 보정 라벨(실제 확대 영상은 그 안에 WebGL로 렌더됨) */
+  #scopeFrame{position:fixed;top:14px;right:14px;z-index:12;display:none;border:2px solid #cfe0f5;border-radius:10px;box-shadow:0 2px 12px #000a;pointer-events:none}
+  #scopeFrame.on{display:block}
+  #scopeFrame .cx,#scopeFrame .cy{position:absolute;left:50%;top:50%;background:#ff5a3ccc}
+  #scopeFrame .cx{width:14px;height:2px;transform:translate(-50%,-50%)}
+  #scopeFrame .cy{width:2px;height:14px;transform:translate(-50%,-50%)}
+  #scopeLbl{position:absolute;left:-2px;right:-2px;bottom:0;transform:translateY(100%);text-align:center;color:#fff;font-size:.72rem;font-weight:bold;text-shadow:0 1px 2px #000;background:#0b0f17d8;border-radius:0 0 8px 8px;padding:2px 4px}
   /* 모바일 비네트: 가장자리를 어둡게 해 화면에 입체 프레임감(VR엔 영향 없음) */
   #vignette{position:fixed;inset:0;z-index:8;pointer-events:none;display:none;box-shadow:inset 0 0 180px 60px rgba(8,16,24,0.42)}
   #vignette.on{display:block}
@@ -139,7 +166,7 @@ if(window.AFRAME){
 </head>
 <body>
 <a-scene background="color:#c3d9e8" fog="type:linear; color:#c3d9e8; near:8; far:135" vr-mode-ui="enabled:true" device-orientation-permission-ui="enabled:true"
-  renderer="colorManagement:true; physicallyCorrectLights:true; toneMapping:ACESFilmic; exposure:1.05; antialias:true; highRefreshRate:true" skygrad skin>
+  renderer="colorManagement:true; physicallyCorrectLights:true; toneMapping:ACESFilmic; exposure:1.05; antialias:true; highRefreshRate:true" skygrad skin scope>
   <a-sky color="#9ec3de"></a-sky>
   <a-plane id="ground" rotation="-90 0 0" width="200" height="220" color="#6f9a54" material="roughness:1; metalness:0"></a-plane>
   <a-plane id="lane" rotation="-90 0 0" width="26" height="80" position="0 0.01 -30" color="#7caa5c" material="roughness:1; metalness:0"></a-plane>
@@ -179,7 +206,7 @@ if(window.AFRAME){
   <a-entity id="toastWrap" visible="false" position="0 2.6 -4"><a-entity id="toastT" ktext="value: ; color:#ffd23f; size:0.4" billboard></a-entity></a-entity>
 
   <a-entity id="helpWrap" position="0 1.5 -4">
-    <a-entity ktext="value: 포인터로 조준(+)하고 당겨서 발사! 중력 낙차는 과녁 위를 겨냥해 보정\n🖥️ PC: 마우스로 조준 · 꾹 눌러 충전 · 떼면 발사  📱 모바일: 끌어서 조준 · 아래로 쓸어 충전 · 떼면 발사; color:#12263b; size:0.15; bg:#ffffffcc"></a-entity>
+    <a-entity ktext="value: 시점을 돌려 정중앙 +에 맞추고, 발사 꾹 눌러 충전 → 떼면 발사! 중력 낙차는 과녁 위를 겨냥해 보정\n🖥️ PC: 마우스로 조준 · 좌클릭/스페이스 꾹→충전  📱 모바일: 폰 기울여 조준 · 발사버튼 꾹→충전; color:#12263b; size:0.15; bg:#ffffffcc"></a-entity>
   </a-entity>
 
   <a-entity id="startWrap" position="0 2.1 -3.6">
@@ -211,6 +238,7 @@ if(window.AFRAME){
     <a-camera id="cam" position="0 1.6 0" wasd-controls="enabled:true">
       <a-entity cursor="rayOrigin:mouse" raycaster="objects:.clickable; far:60"></a-entity>
       <a-entity id="cambow" visible="false" position="0.12 -0.18 -0.35" rotation="0 0 0"></a-entity>
+      <a-ring id="vrreticle" visible="false" position="0 0 -2" radius-inner="0.016" radius-outer="0.03" material="shader:flat; color:#ffffff; opacity:0.92; transparent:true; depthTest:false"></a-ring>
       <a-plane id="camflash" visible="false" position="0 0 -0.25" width="1.4" height="1.0" material="shader:flat; color:#c40000; opacity:0; transparent:true; depthTest:false"></a-plane>
     </a-camera>
     <a-entity id="rhand" visible="false" laser-controls="hand:right" raycaster="objects:.clickable; far:60; lineColor:#ffe08a" cursor="fuse:false; downEvents:triggerdown; upEvents:triggerup"></a-entity>
@@ -224,8 +252,10 @@ if(window.AFRAME){
 <div id="vignette"></div>
 <div id="hitflash"></div>
 <div id="distLbl"></div>
+<div id="scopeFrame"><div class="cx"></div><div class="cy"></div><div id="scopeLbl"></div></div>
+<button id="fireBtn">발사</button>
 <div id="mob"><button id="recenter">🎯 중앙정렬</button></div>
-<div id="hint">🖥️ 마우스로 조준(+), 꾹 눌러 충전, 떼면 발사 · 📱 끌어서 조준, 아래로 쓸어 충전 · 거리를 보고 과녁 위를 겨냥</div>
+<div id="hint">🖥️ 마우스로 정중앙 +에 조준 · 좌클릭/스페이스 꾹→충전, 떼면 발사 · 📱 폰 기울여 조준 · 발사버튼 꾹→충전 · 거리 보고 과녁 위 겨냥</div>
 
 <script>
 'use strict';
@@ -303,22 +333,20 @@ function woodBreak(big){ try{ gctx(); var t=actx.currentTime, out=gout();
   nb2.connect(bp); bp.connect(ng2); ng2.connect(out); nb2.start(t); nb2.stop(t+0.3);
 }catch(e){} }
 
-/* ===== 조준(포인터) + 당기기(충전) → 발사 =====
-   PC: 꾹 눌러 시간 충전 / 모바일: 아래로 쓸어내린 거리로 충전. VR: 컨트롤러 방향. */
-window.__drawing=false; var drawT0=0, drawPowerVal=0, drawMode='time';
-var aimNDC={x:0, y:0};                       // 조준 크로스헤어 위치(NDC -1..1). 카메라→이 점 방향으로 발사
-window.__drawStart=function(mode){ if(!playing) return; window.__drawing=true; drawMode=mode||'time'; drawT0=performance.now(); drawPowerVal=0; showPwr(true); };
-window.__setDrawDrag=function(p){ if(window.__drawing && drawMode==='drag') drawPowerVal=Math.min(1,Math.max(0,p)); };
-window.__drawPower=function(){ if(!window.__drawing) return 0; return drawMode==='time' ? Math.min(1,(performance.now()-drawT0)/DRAW_MS) : drawPowerVal; };
+/* ===== 조준(정중앙 고정) + 당기기(충전) → 발사 =====
+   시점(자이로/마우스/헤드셋)을 돌려 정중앙 +에 맞추고, 발사버튼 꾹=충전 → 떼면 발사(시간 충전). */
+window.__drawing=false; var drawT0=0;
+window.__drawStart=function(){ if(!playing||window.__drawing) return; window.__drawing=true; drawT0=performance.now(); showPwr(true); };
+window.__drawPower=function(){ if(!window.__drawing) return 0; return Math.min(1,(performance.now()-drawT0)/DRAW_MS); };
 window.__drawRelease=function(sx,sy,sz,dx,dy,dz){ if(!window.__drawing) return; var pw=window.__drawPower(); window.__drawing=false; showPwr(false);
   if(!playing) return; if(arguments.length>=6){ fireBolt(sx,sy,sz,dx,dy,dz, pw, {owner:'me'}); } else { fireFromAim(pw); } };
 function showPwr(on){ var w=document.getElementById('pwrap'); if(w) w.style.display=on?'block':'none'; }
-/* 조준 레이: 카메라에서 크로스헤어(NDC)를 통과하는 월드 방향 */
+/* 조준 = 카메라(시선) 정면. 발사/거리 모두 정중앙 기준 */
 function aimWorld(){ var cam=scene.camera; if(!cam||!window.AFRAME) return null;
-  var o=new AFRAME.THREE.Vector3(aimNDC.x, aimNDC.y, 0.5); o.unproject(cam);
-  var s=new AFRAME.THREE.Vector3(); cam.getWorldPosition(s); var d=o.sub(s).normalize();
+  var s=new AFRAME.THREE.Vector3(), q=new AFRAME.THREE.Quaternion(); cam.getWorldPosition(s); cam.getWorldQuaternion(q);
+  var d=new AFRAME.THREE.Vector3(0,0,-1).applyQuaternion(q);
   return {s:{x:s.x,y:s.y,z:s.z}, d:{x:d.x,y:d.y,z:d.z}}; }
-function fireFromAim(pw){ var a=aimWorld(); if(!a){ a={s:{x:0,y:1.6,z:0}, d:{x:0,y:0.18,z:-1}}; }
+function fireFromAim(pw){ var a=aimWorld(); if(!a){ a={s:{x:0,y:1.6,z:0}, d:{x:0,y:0.15,z:-1}}; }
   var s=a.s, d=a.d; fireBolt(s.x+d.x*0.4, s.y+d.y*0.4, s.z+d.z*0.4, d.x,d.y,d.z, pw, {owner:'me'}); }
 /* 거리 표시: 시선이 지면(y=0) 또는 과녁/적과 만나는 지점까지의 거리 → 얼마나 올릴지 가늠 */
 function groundDistance(s, d){ if(d.y < -0.0005){ var tg=-s.y/d.y; if(tg>0){ return Math.sqrt((d.x*tg)*(d.x*tg)+(d.z*tg)*(d.z*tg)+(d.y*tg)*(d.y*tg)); } } return Infinity; }
@@ -330,13 +358,40 @@ function aimDistance(){ var a=aimWorld(); if(!a) return null; var best=groundDis
     var hits=_aimRay.intersectObjects(meshes,true); if(hits.length && hits[0].distance<best) best=hits[0].distance; }catch(e){}
   return best===Infinity?null:best; }
 window.__aimDistance=aimDistance;
-function crosshairPx(){ return {x:(aimNDC.x*0.5+0.5)*window.innerWidth, y:(-aimNDC.y*0.5+0.5)*window.innerHeight}; }
-function moveCrosshair(){ var ch=document.getElementById('crosshair'); if(ch){ var p=crosshairPx(); ch.style.left=p.x+'px'; ch.style.top=p.y+'px'; } }
 function updateAimUI(){ if(window.__drawing){ var b=document.getElementById('pbar'); if(b) b.style.width=(window.__drawPower()*100).toFixed(0)+'%'; }
   if(GMODE==='pc'||GMODE==='mobile'){ var dl=document.getElementById('distLbl'); if(dl){ var dist=playing?aimDistance():null;
-    if(dist!=null){ var p=crosshairPx(); dl.style.display='block'; dl.style.left=p.x+'px'; dl.style.top=(p.y+20)+'px'; dl.textContent=Math.round(dist)+'m'; }
+    if(dist!=null){ dl.style.display='block'; dl.style.left=(window.innerWidth/2)+'px'; dl.style.top=(window.innerHeight/2+22)+'px'; dl.textContent=Math.round(dist)+'m'; }
     else dl.style.display='none'; } } }
 setInterval(updateAimUI, 45);
+
+/* ===== 탄착 확대 뷰(스코프) + 보정 힌트 ===== */
+var _scopeTimer=null;
+function nearestTargetPos(pos){ if(!window.AFRAME) return null; var els=document.querySelectorAll('.target'), best=null, bd=1e9, w=new AFRAME.THREE.Vector3();
+  for(var i=0;i<els.length;i++){ if(els[i].dataset.dead) continue; els[i].object3D.getWorldPosition(w); var d=Math.hypot(w.x-pos.x,w.y-pos.y,w.z-pos.z); if(d<bd){ bd=d; best={x:w.x,y:w.y,z:w.z,d:d}; } }
+  return best; }
+function adjustText(impact, ref){ var P=aimWorld(); P=P?P.s:{x:0,y:1.6,z:0};
+  var fx=ref.x-P.x, fz=ref.z-P.z, fl=Math.hypot(fx,fz)||1; fx/=fl; fz/=fl;
+  var dx=impact.x-ref.x, dz=impact.z-ref.z;
+  var along=dx*fx+dz*fz;               // +넘침 / -짧음
+  var side=dx*(-fz)+dz*(fx);           // +오른쪽 / -왼쪽
+  var parts=[ along<0 ? ('짧음 '+Math.abs(along).toFixed(0)+'m') : ('넘침 '+Math.abs(along).toFixed(0)+'m') ];
+  if(Math.abs(side)>=1) parts.push(side>0 ? ('오른쪽 '+side.toFixed(0)+'m') : ('왼쪽 '+Math.abs(side).toFixed(0)+'m'));
+  return parts.join(' · '); }
+function showImpactMarker(pos){ var e=document.createElement('a-entity'); e.setAttribute('class','impactMk');
+  e.innerHTML='<a-ring radius-inner="0.18" radius-outer="0.27" rotation="-90 0 0" material="shader:flat; color:#ff5a3c; opacity:0.95; transparent:true; side:double"></a-ring>'+
+    '<a-sphere radius="0.09" position="0 0.03 0" material="shader:flat; color:#ffd23f"></a-sphere>';
+  e.setAttribute('position', pos.x.toFixed(2)+' '+(pos.y+0.02).toFixed(2)+' '+pos.z.toFixed(2)); scene.appendChild(e);
+  setTimeout(function(){ if(e.parentNode) e.parentNode.removeChild(e); }, 2900); }
+window.__playerMissLand=function(pos){ if(!pointerMode()||GMODE==='vr'||!window.AFRAME||!playing) return;
+  showImpactMarker(pos);
+  var ref=nearestTargetPos(pos);
+  if(window.__scope) window.__scope.show(pos);
+  var W=window.innerWidth, H=window.innerHeight, sw=Math.round(Math.min(W,H)*0.34), m=14;
+  var fr=document.getElementById('scopeFrame'); if(fr){ fr.style.width=sw+'px'; fr.style.height=sw+'px'; fr.style.top=m+'px'; fr.style.right=m+'px'; fr.classList.add('on'); }
+  var lbl=document.getElementById('scopeLbl'); if(lbl) lbl.textContent = (ref && ref.d<12) ? ('🔭 '+adjustText(pos,ref)) : '🔭 탄착';
+  if(_scopeTimer) clearTimeout(_scopeTimer);
+  _scopeTimer=setTimeout(hideScope, 2800); };
+function hideScope(){ if(window.__scope) window.__scope.hide(); var f=document.getElementById('scopeFrame'); if(f) f.classList.remove('on'); }
 
 /* ===== 발사 ===== */
 function speedFor(pw){ return SPEED_MIN + Math.min(1,Math.max(0,pw))*(SPEED_MAX-SPEED_MIN); }
@@ -503,7 +558,7 @@ function makeTarget(L){ var far = L>10;
   var amp=(type==='static')?0:Math.min(1.4, rand(0.5,0.6+L*0.06)), spd=rand(0.4,0.55+L*0.05);
   t.setAttribute('tmove','type:'+type+'; ampx:'+amp.toFixed(2)+'; ampy:'+(type==='sine'?(amp*0.5).toFixed(2):'0')+'; speed:'+spd.toFixed(2)+'; phase:'+rand(0,6.28).toFixed(2));
   field.appendChild(t); skinTarget(t); return t; }
-function clearTargets(){ ['.target','.mytarget','.boltEnt','.opp','.guard','.warrig'].forEach(function(sel){ var xs=document.querySelectorAll(sel); for(var i=0;i<xs.length;i++) if(xs[i].parentNode) xs[i].parentNode.removeChild(xs[i]); }); }
+function clearTargets(){ ['.target','.mytarget','.boltEnt','.opp','.guard','.warrig','.impactMk'].forEach(function(sel){ var xs=document.querySelectorAll(sel); for(var i=0;i<xs.length;i++) if(xs[i].parentNode) xs[i].parentNode.removeChild(xs[i]); }); }
 
 function windArrows(mag){ var n=Math.round(mag); return n<=0?'없음':(new Array(Math.min(6,n)+1).join('›')); }
 function hearts(n){ return n>0 ? new Array(n+1).join('❤') : '💀'; }
@@ -528,7 +583,7 @@ function levelClear(){ if(level>=20){ return win(); } toast('단계 '+level+' �
 function gameOverFail(){ endPlay('단계 '+level+' 실패 😵 (화살 소진)','점수 '+score+'  ·  최고 '+best, 200); }
 function win(){ endPlay('🏆 20단계 완주!','점수 '+score+'  ·  발사 '+shots+'발  ·  최고 '+best, 900); }
 function endPlay(title, sub, endTone){ playing=false; window.__xbowPlaying=false; if(war&&war.loop){ clearInterval(war.loop); war.loop=null; } clearTargets(); window.__wind={x:0,z:0}; war=null; setRigHeight(0);
-  try{ document.body.style.cursor='auto'; if(pointerMode()) document.getElementById('cam').setAttribute('rotation','0 0 0'); var dl=document.getElementById('distLbl'); if(dl) dl.style.display='none'; }catch(e){}
+  try{ document.body.style.cursor='auto'; if(pointerMode()) document.getElementById('cam').setAttribute('rotation','0 0 0'); var dl=document.getElementById('distLbl'); if(dl) dl.style.display='none'; hideScope(); }catch(e){}
   if(score>best){ best=score; try{localStorage.setItem('crossbow_best',String(best));}catch(e){} }
   document.getElementById('hud').setAttribute('visible',false);
   document.getElementById('goTitle').setAttribute('ktext','value',title);
@@ -590,17 +645,19 @@ function enemyShot(t, prox, pos, r, mode){
 function setupDuel(){ clearTargets(); setRigHeight(0);
   duel={hpMe:3, hpAi:3, turn:'me', over:false, busy:false};
   var mag=rand(0.4,2.0), ang=rand(0,6.28); window.__wind={ x:Math.cos(ang)*mag, z:Math.sin(ang)*mag*0.3 };
-  var dist=38; makeGuard(1.5, -dist, {hp:3, color:'#3a5570', hat:'#203040', label:'적 궁수 '+dist+'m'});
-  duel.oppPos={x:1.5, y:1.2, z:-dist};
+  var dist=Math.round(rand(25,90)), gx=+rand(-6,6).toFixed(1);   // 매 판 거리·위치 랜덤(100m 안쪽)
+  makeGuard(gx, -dist, {hp:3, color:'#3a5570', hat:'#203040', label:'적 궁수 '+dist+'m'});
+  duel.oppPos={x:gx, y:1.2, z:-dist}; duel.dist=dist;
   document.getElementById('hud').setAttribute('visible',true); updateHUD();
-  toast('⚔️ 대전 — 적을 먼저 쓰러뜨려라! 날아오는 화살은 몸을 움직여 피해요'); }
+  toast('⚔️ 대전 — 적 '+dist+'m! 거리 보고 겨냥, 날아오는 화살은 피해요'); }
 function duelPlayerDamaged(){ if(!duel||duel.over) return; duel.hpMe--; updateHUD();
   if(duel.hpMe<=0){ duel.over=true; endPlay('💀 패배 — 쓰러졌습니다','적에게 당함', 200); return; }
   duel.turn='me'; duel.busy=false; updateHUD(); toast('피격! 남은 생명 '+hearts(duel.hpMe)); }
 function aiTurn(){ if(!duel||duel.over||!playing) return; duel.turn='ai'; duel.busy=false; updateHUD(); toast('적 차례 — 조심!');
   setTimeout(aiShoot, 1500); }
 function aiShoot(){ if(!duel||duel.over||!playing||duel.turn!=='ai') return;
-  var S=duel.oppPos, T=camWorld(), v=rand(26,32);
+  var S=duel.oppPos, T=camWorld();
+  var dxz=Math.hypot(T.x-S.x, T.z-S.z); var v=Math.max(26, Math.min(46, Math.sqrt(dxz*(window.__grav||9.8))*1.18));  // 거리만큼 도달하는 속도
   var aim=ballisticAimWind(S,T,v,window.__grav,window.__wind); if(!aim){ aim={x:(T.x-S.x),y:0.3,z:(T.z-S.z)}; }
   var n=Math.sqrt(aim.x*aim.x+aim.y*aim.y+aim.z*aim.z)||1; aim.x/=n; aim.y/=n; aim.z/=n;
   var err=Math.max(0.012, 0.05 - (3-duel.hpAi)*0.005 - (3-duel.hpMe)*0.004);   // 진행될수록 정확
@@ -621,7 +678,8 @@ function buildRooftop(){ var r=document.createElement('a-entity'); r.setAttribut
     '<a-box width="0.3" height="0.9" depth="5" position="3.1 3.15 0.6" color="#565a61" material="roughness:0.95"></a-box>';
   field.appendChild(r); }
 function setupWar(){ clearTargets(); setRigHeight(2.4);   // 지붕 위 시점
-  try{ if(pointerMode()) document.getElementById('cam').setAttribute('rotation','-13 0 0'); }catch(e){}   // 아래 내려다보기(포인터 모드)
+  camPitchBase = (GMODE==='pc') ? -13 : 0;                // PC 마우스룩 기준 하향각(모바일은 자이로로 내려다봄)
+  try{ document.getElementById('cam').object3D.rotation.set(camPitchBase*Math.PI/180, 0, 0); }catch(e){}
   war={total:0, down:0, over:false, hpMe:5, loop:null};
   var mag=rand(0.3,1.6), ang=rand(0,6.28); window.__wind={ x:Math.cos(ang)*mag, z:Math.sin(ang)*mag*0.3 };
   buildRooftop();
@@ -648,42 +706,57 @@ function warWin(){ if(!war||war.over) return; war.over=true; clearWarLoop();
   endPlay('🏆 작전 성공 — 전원 제거!','적 '+war.down+'/'+war.total+'  ·  남은 생명 '+hearts(war.hpMe), 900); }
 function clearWarLoop(){ if(war && war.loop){ clearInterval(war.loop); war.loop=null; } }
 
-/* ===== 입력/모드 ===== PC(마우스) · mobile(터치 드래그) · vr(컨트롤러) */
-var MODE_LABEL={ pc:'🖥️ PC (마우스)', mobile:'📱 모바일 (터치)', vr:'🥽 VR (컨트롤러)' };
+/* ===== 입력/모드 ===== 시점(마우스/자이로/헤드셋)으로 정중앙 조준, 발사버튼 꾹=충전→떼서 발사 */
+var MODE_LABEL={ pc:'🖥️ PC (마우스+클릭/스페이스)', mobile:'📱 모바일 (자이로+발사버튼)', vr:'🥽 VR (컨트롤러)' };
 function pointerMode(){ return GMODE==='pc'||GMODE==='mobile'; }
-function applyMode(){ var cb=document.getElementById('cambow'), rh=document.getElementById('rhand'), lh=document.getElementById('lhand'), cam=document.getElementById('cam');
-  window.__mobileAim=false; aimNDC.x=0; aimNDC.y=0;
-  if(pointerMode()){                                   // 포인터(PC/모바일): 카메라 고정, 크로스헤어로 조준
+var camPitchBase=0;   // 전쟁 모드(지붕) PC 마우스룩 기준 하향각
+function applyMode(){ var cb=document.getElementById('cambow'), rh=document.getElementById('rhand'), lh=document.getElementById('lhand'), cam=document.getElementById('cam'), fb=document.getElementById('fireBtn');
+  window.__mobileAim=false; camPitchBase=0;
+  if(GMODE==='pc'){                                    // 마우스로 시점 회전(자이로 역할), 클릭/스페이스로 발사
     cb.setAttribute('visible',true); cb.setAttribute('bow','mount:camera'); rh.setAttribute('visible',false); lh.setAttribute('visible',false);
     cam.setAttribute('look-controls','enabled:false'); cam.setAttribute('rotation','0 0 0');
-    document.getElementById('crosshair').classList.add('on'); moveCrosshair();
-    document.getElementById('vignette').classList.toggle('on', GMODE==='mobile');
-    document.body.style.cursor = (GMODE==='pc') ? 'none' : 'auto';
-  } else {                                              // VR: 양손 컨트롤러
-    cb.setAttribute('visible',false); rh.setAttribute('visible',true); lh.setAttribute('visible',true);
-    rh.setAttribute('bow','mount:hand'); lh.setAttribute('bow','mount:hand'); cam.setAttribute('look-controls','enabled:true');
+    document.getElementById('crosshair').classList.add('on'); document.getElementById('vignette').classList.remove('on');
+    fb.classList.remove('on'); document.body.style.cursor='none'; }
+  else if(GMODE==='mobile'){                           // 자이로로 시점 회전, 화면 발사버튼
+    cb.setAttribute('visible',true); cb.setAttribute('bow','mount:camera'); rh.setAttribute('visible',false); lh.setAttribute('visible',false);
+    cam.setAttribute('look-controls','enabled:true; magicWindowTrackingEnabled:true; mouseEnabled:false; touchEnabled:false; pointerLockEnabled:false');
+    window.__mobileAim=true; attachAimSmooth();
+    document.getElementById('crosshair').classList.add('on'); document.getElementById('vignette').classList.add('on');
+    fb.classList.add('on'); document.body.style.cursor='auto'; }
+  else {                                               // VR: 헤드셋 시점 + 컨트롤러 트리거(머리 정면으로 발사)
+    cb.setAttribute('visible',true); cb.setAttribute('bow','mount:camera'); rh.setAttribute('visible',true); lh.setAttribute('visible',true);
+    rh.removeAttribute('bow'); lh.removeAttribute('bow'); cam.setAttribute('look-controls','enabled:true');
     document.getElementById('crosshair').classList.remove('on'); document.getElementById('vignette').classList.remove('on');
-    document.body.style.cursor='auto'; }
-  document.getElementById('mob').classList.remove('on');   // 옛 자이로 중앙정렬 버튼 미사용
+    fb.classList.remove('on'); document.body.style.cursor='auto'; }
+  document.getElementById('mob').classList.remove('on');
+  try{ document.getElementById('vrreticle').setAttribute('visible', GMODE==='vr'); }catch(e){}
   var dl=document.getElementById('distLbl'); if(dl) dl.style.display='none'; }
+/* aim-smooth(자이로 떨림 완화)는 look-controls 뒤에 tick하도록 런타임 부착 */
+function attachAimSmooth(){ try{ var cam=document.getElementById('cam'); if(cam && window.AFRAME && !cam.getAttribute('aim-smooth')) cam.setAttribute('aim-smooth',''); }catch(e){} }
 
-// PC: 마우스 이동=조준, 꾹 누름=시간충전, 떼면 발사
-function pcMove(e){ if(GMODE!=='pc') return; aimNDC.x=(e.clientX/window.innerWidth)*2-1; aimNDC.y=-(e.clientY/window.innerHeight)*2+1; moveCrosshair(); }
-function pcDown(e){ if(GMODE!=='pc'||!playing) return; if(e.button!==0) return; if(e.target.closest&&e.target.closest('.back,button')) return; window.__drawStart('time'); }
+// PC: 마우스 위치 → 시점 yaw/pitch(자이로 역할). 좌클릭/스페이스 꾹=충전 → 떼면 발사
+var PC_YAW=58, PC_PITCH=34;
+function pcLook(e){ if(GMODE!=='pc'||!playing) return; var nx=(e.clientX/window.innerWidth)*2-1, ny=(e.clientY/window.innerHeight)*2-1;
+  try{ document.getElementById('cam').object3D.rotation.set((camPitchBase - ny*PC_PITCH)*Math.PI/180, (-nx*PC_YAW)*Math.PI/180, 0); }catch(e2){} }
+function pcDown(e){ if(GMODE!=='pc'||!playing) return; if(e.button!==0) return; if(e.target.closest&&e.target.closest('.back,button,.clickable')) return; window.__drawStart(); }
 function pcUp(e){ if(GMODE!=='pc'||!playing||!window.__drawing) return; window.__drawRelease(); }
-window.addEventListener('mousemove', pcMove); window.addEventListener('mousedown', pcDown); window.addEventListener('mouseup', pcUp);
+function keyDown(e){ if(GMODE!=='pc'||!playing) return; if(e.code==='Space'||e.key===' '){ e.preventDefault(); window.__drawStart(); } }
+function keyUp(e){ if(GMODE!=='pc'||!playing||!window.__drawing) return; if(e.code==='Space'||e.key===' '){ e.preventDefault(); window.__drawRelease(); } }
+window.addEventListener('mousemove', pcLook); window.addEventListener('mousedown', pcDown); window.addEventListener('mouseup', pcUp);
+window.addEventListener('keydown', keyDown); window.addEventListener('keyup', keyUp);
 
-// 모바일: 드래그=조준(최고점), 아래로 쓸어내림=충전, 떼면 발사
-var tPeakY=0, DRAW_PX=160;
-function mobStart(e){ if(GMODE!=='mobile'||!playing) return; if(e.target.closest&&e.target.closest('.back,button')) return; var t=e.touches[0]; if(!t) return;
-  tPeakY=t.clientY; aimNDC.x=(t.clientX/window.innerWidth)*2-1; aimNDC.y=-(t.clientY/window.innerHeight)*2+1; moveCrosshair(); window.__drawStart('drag'); }
-function mobMove(e){ if(GMODE!=='mobile'||!window.__drawing) return; var t=e.touches[0]; if(!t) return; e.preventDefault&&e.preventDefault();
-  if(t.clientY<tPeakY) tPeakY=t.clientY;                                  // 최고점=조준 높이(끌어올린 곳)
-  aimNDC.x=(t.clientX/window.innerWidth)*2-1; aimNDC.y=-(tPeakY/window.innerHeight)*2+1; moveCrosshair();
-  window.__setDrawDrag((t.clientY - tPeakY)/DRAW_PX); }                    // 최고점에서 아래로 쓸어내린 거리=충전
-function mobEnd(e){ if(GMODE!=='mobile'||!playing||!window.__drawing) return; window.__drawRelease(); }
-window.addEventListener('touchstart', mobStart, {passive:true}); window.addEventListener('touchmove', mobMove, {passive:false}); window.addEventListener('touchend', mobEnd, {passive:true});
-window.__vrTapAt=function(){};   // 공용 탭 핸들러의 발사 콜백은 미사용(직접 처리)
+// 모바일: 화면 발사버튼 꾹=충전 → 떼면 발사(자이로로 조준). 스크롤/하이라이트 방지
+(function(){ var fb=document.getElementById('fireBtn'); if(!fb) return;
+  function down(e){ if(GMODE!=='mobile'||!playing) return; e.preventDefault(); window.__drawStart(); }
+  function up(e){ if(GMODE!=='mobile'||!playing||!window.__drawing) return; e.preventDefault(); window.__drawRelease(); }
+  fb.addEventListener('touchstart', down, {passive:false}); fb.addEventListener('touchend', up, {passive:false}); fb.addEventListener('touchcancel', up, {passive:false});
+  fb.addEventListener('mousedown', down); fb.addEventListener('mouseup', up);
+})();
+// VR: 컨트롤러 트리거 꾹=충전 → 떼면 머리 정면으로 발사
+['rhand','lhand'].forEach(function(id){ var h=document.getElementById(id); if(!h) return;
+  h.addEventListener('triggerdown', function(){ if(GMODE==='vr') window.__drawStart(); });
+  h.addEventListener('triggerup',   function(){ if(GMODE==='vr' && window.__drawing) window.__drawRelease(); }); });
+window.__vrTapAt=function(){};   // 공용 탭 핸들러 발사 콜백 미사용
 
 /* 메뉴 버튼 클릭 가능 토글: 게임 중엔 clickable 제거 → 숨은 버튼이 탭 레이캐스트를 가로채
    대전/모드전환이 오작동하던 버그 방지(부모 visible=false만으론 레이캐스트 제외 안 됨). */
@@ -715,10 +788,10 @@ window.__CROSSBOW_TEST__={ startPractice:startPractice, startDuel:startDuel, sta
   ballisticAim:ballisticAim, ballisticAimWind:ballisticAimWind, speedFor:speedFor, loadLevel:loadLevel,
   integrate:function(p0,v0,opts){ return window.__integrateBolt(p0,v0,opts); },
   groundDistance:function(s,d){ return window.__groundDistance(s,d); },
-  setAim:function(x,y){ aimNDC.x=x; aimNDC.y=y; }, get aim(){ return {x:aimNDC.x,y:aimNDC.y}; },
-  drawStart:function(mode){ window.__drawStart(mode); }, setDrag:function(p){ window.__setDrawDrag(p); },
+  get duelDist(){ return duel&&duel.dist; }, adjustText:adjustText, nearestTargetPos:nearestTargetPos,
+  missLand:function(p){ window.__playerMissLand(p); }, get scopeActive(){ return !!(window.__scope&&window.__scope.active); },
+  drawStart:function(){ window.__drawStart(); }, release:function(){ window.__drawRelease(); },
   get power(){ return window.__drawPower(); }, get drawing(){ return window.__drawing; },
-  release:function(){ window.__drawRelease(); },
   fireAt:function(dx,dy,dz,pw){ fireBolt(0,1.6,0, dx,dy,dz, pw==null?1:pw, {owner:'me'}); },
   hit:function(prox){ var t=document.querySelector('.target'); if(t) window.__boltHit(t, prox==null?0.05:prox); },
   clearLevel:function(){ var ts=document.querySelectorAll('.target:not(.guard)'); for(var i=0;i<ts.length;i++) window.__boltHit(ts[i],0.05); },
