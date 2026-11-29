@@ -11,8 +11,11 @@
 - **SND 모듈(인라인)**: 리얼 Web Audio SFX — 총성/임팩트/피격/휘익은 **필터 노이즈+바디+빠른 엔벨로프**로 합성(생 비프음 없음). 리버브 IR `(1-t)^2.8` tail1.6s wet0.22 + 마스터 컴프(−16/knee12/ratio2.5)+makeup0.9 (사양서). 적응형 앰비언스+듀얼심박. `renderOffline(name,sec)`로 헤드리스 오디오 검증.
 - **시간정지 연출**: `timetint` 컴포넌트가 카메라 앞 블루 틴트 투명도를 timeScale로 조절(멈추면 짙어짐) + 씬 fog.
 - **난이도 웨이브**: `window.__diff`(초당 `rampDiff`로 적수/스폰속도/발사속도 상승).
-- **모바일 조작(중요)**: 화면 방향패드(앞/뒤/좌/우)로 `#rig`를 카메라 기준 이동 → 카메라 월드좌표가 변해 **시간이 흐르고 총알을 회피**(모바일 핵심 해결). `● 발사`·`⟳ 정면(중앙정렬)` 버튼. 카메라 `look-controls="touchEnabled:false"`로 **스와이프 화면회전 비활성**(자이로 조준은 유지), 정면 버튼으로 재정렬. 빈 곳 탭/적 탭 사격도 유지(패드/버튼 조작 직후 500ms는 오발사 억제). `window.__MOBILE_TEST__` 훅.
-- 모바일 탭 사격: `window.__vrTapAt` → 카메라 정면으로 `__playerShoot`.
+- **조작 체계(플랫폼별)**:
+  - **이동**: 통합 `window.__moveVec{x:우,z:전}` → rAF 루프가 카메라 기준으로 `#rig` 이동(=시간 흐름·회피). 모바일=**아날로그 조이스틱**(`#mjoy`/`#mknob`), VR=**왼손 썸스틱**(`vrmove`, 데드존 0.15), PC=**WASD**(wasd-controls).
+  - **사격**: 모두 **화면 중앙 +에임(헤드/카메라 정면)**에서 발사 `window.__fireFromCamera()`. 화면클릭/탭 사격은 제거(`__vrTapAt` no-op, 적 클릭처치 제거). 트리거: 모바일/PC=**발사 버튼**(+ PC 스페이스바), VR=**오른손 트리거**(`vrfire`). 모바일 조준=자이로(`device-orientation-permission-ui` 켬: iOS 모션권한), `⟳ 정면` 버튼으로 재정렬. 카메라 `look-controls="touchEnabled:false"`(스와이프 화면회전 비활성).
+  - **내 총알 = 적 총알과 동일 모양·색**(트레이서+주황빨강 머리 `#ff7a3c`) + **동일한 시간물리**(속도 하한 제거, 멈추면 거의 정지). 구분은 방향으로.
+  - 테스트 훅: `window.__MOBILE_TEST__`(fire/recenter/setMove), `__fireFromCamera`, `__moveVec`.
 - VR에선 날아가는 총알로만 적 처치(클릭 처치는 데스크톱 전용 가드 유지).
 - 테스트: `tests/timeshot.e2e.mjs` (A-Frame abort + OfflineAudio + 모바일 터치 컨텍스트). 로직·오디오·웨이브·탭·스프라이트·모바일 배선 39개 통과.
 

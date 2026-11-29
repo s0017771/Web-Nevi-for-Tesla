@@ -397,7 +397,7 @@ if(window.AFRAME){
       if(this._z.lengthSq()<1e-6){ this._z.set(0,1,0).addScaledVector(v,-v.y); } this._z.normalize();
       this._y.crossVectors(this._z, v).normalize(); this._m.makeBasis(v, this._y, this._z);
       this.el.object3D.quaternion.setFromRotationMatrix(this._m); },
-    tick:function(t,dt){ if(!window.__shotPlaying) return; var ts=window.__timeScale||0.08; var k=(dt||16)/1000*(this.data.mine?Math.max(0.5,ts):ts);
+    tick:function(t,dt){ if(!window.__shotPlaying) return; var ts=window.__timeScale||0.08; var k=(dt||16)/1000*ts; // 내 총알도 적과 동일한 시간물리(멈추면 거의 정지)
       var p=this.el.object3D.position; p.x+=this.data.dx*this.data.speed*k; p.y+=this.data.dy*this.data.speed*k; p.z+=this.data.dz*this.data.speed*k;
       var _cam=this.el.sceneEl.camera; if(_cam) this.orient(_cam);
       if(this.data.mine){ var en=document.querySelectorAll('.enemy'); for(var i=0;i<en.length;i++){ if(en[i].dataset.dead) continue; en[i].object3D.getWorldPosition(this._v); if(this._v.distanceTo(p)<0.5){ if(window.__killEnemy) window.__killEnemy(en[i]); this.el.dataset.dead='1'; break; } } }
@@ -412,11 +412,14 @@ if(window.AFRAME){
     tick:function(){ if(!this.mesh){ this.mesh=this.el.getObject3D('mesh'); if(!this.mesh) return; }
       var ts=window.__timeScale||0.08; try{ this.mesh.material.opacity=Math.max(0, 0.36-ts*0.6); }catch(e){} }
   });
-  AFRAME.registerComponent('shootgun',{
-    init:function(){ var self=this; this._q=new THREE.Quaternion(); this._s=new THREE.Vector3(); this._d=new THREE.Vector3();
-      this.el.addEventListener('triggerdown', function(){ self.fire(); }); },
-    fire:function(){ if(!window.__shotPlaying) return; this.el.object3D.getWorldPosition(this._s); this.el.object3D.getWorldQuaternion(this._q); this._d.set(0,0,-1).applyQuaternion(this._q);
-      if(window.__playerShoot) window.__playerShoot(this._s.x,this._s.y,this._s.z, this._d.x,this._d.y,this._d.z); }
+  /* VR 오른손 검지(트리거) → 헤드(카메라 중앙 +에임)에서 발사 */
+  AFRAME.registerComponent('vrfire',{
+    init:function(){ this.el.addEventListener('triggerdown', function(){ if(window.__fireFromCamera) window.__fireFromCamera(); }); }
+  });
+  /* VR 왼손 썸스틱 → 이동(카메라 기준). 데드존 적용 */
+  AFRAME.registerComponent('vrmove',{
+    init:function(){ this.el.addEventListener('thumbstickmoved', function(e){ try{ var x=e.detail.x||0, y=e.detail.y||0;
+      if(Math.abs(x)<0.15) x=0; if(Math.abs(y)<0.15) y=0; window.__moveVec.x=x; window.__moveVec.z=-y; }catch(err){} }); }
   });
 }
 </script>
@@ -427,23 +430,24 @@ if(window.AFRAME){
   /* 모바일 조작 UI (터치 기기 & 비 VR에서만 표시) */
   #mctl{display:none;position:fixed;inset:0;z-index:12;pointer-events:none;user-select:none;-webkit-user-select:none;touch-action:none}
   #mctl.show{display:block}
-  #mpad{position:absolute;left:16px;bottom:20px;width:168px;height:168px;pointer-events:none}
-  #mpad .mrow{display:flex;justify-content:space-between;width:168px}
-  #mpad .mb{position:relative;pointer-events:auto;width:54px;height:54px;margin:2px auto;border:none;border-radius:14px;
-    background:#1b2433cc;color:#dce6ff;font-size:1.2rem;line-height:1;box-shadow:0 2px 8px #0007;backdrop-filter:blur(2px)}
-  #mpad .mrow .mb{margin:2px 0}
-  #mpad .mb.on{background:#2f6bffdd;color:#fff}
+  /* 아날로그 조이스틱(모바일 전용) */
+  #mjoy{display:none;position:absolute;left:22px;bottom:26px;width:128px;height:128px;border-radius:50%;
+    background:#10182644;border:2px solid #2f3b50aa;pointer-events:auto;touch-action:none}
+  #mctl.touch #mjoy{display:block}
+  #mknob{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;
+    background:#2f6bffcc;box-shadow:0 2px 10px #0008;will-change:transform}
   #mact{position:absolute;right:16px;bottom:24px;display:flex;flex-direction:column;gap:12px;align-items:flex-end;pointer-events:none}
   #mact button{pointer-events:auto;border:none;border-radius:16px;padding:14px 18px;font-size:1rem;font-weight:bold;box-shadow:0 2px 8px #0007}
   #mfire{background:#e23b3bdd;color:#fff;width:112px}
   #mfire:active{background:#ff5a5a}
-  #mcenter{background:#1b2433cc;color:#cfe0ff}
+  #mcenter{display:none;background:#1b2433cc;color:#cfe0ff}
+  #mctl.touch #mcenter{display:block}
   /* A-Frame 'VR 입장' 버튼을 우상단으로 (발사 버튼과 겹침 방지) */
   .a-enter-vr, .a-enter-ar{ top:12px !important; right:12px !important; bottom:auto !important; left:auto !important }
 </style>
 </head>
 <body>
-<a-scene motion-time background="color:#0a0a12" fog="type:linear; color:#191c27; near:7; far:24" vr-mode-ui="enabled:true" device-orientation-permission-ui="enabled:false">
+<a-scene motion-time background="color:#0a0a12" fog="type:linear; color:#191c27; near:7; far:24" vr-mode-ui="enabled:true" device-orientation-permission-ui="enabled:true">
   <a-sky id="sky" color="#141a2c"></a-sky>
   <a-plane id="ground" rotation="-90 0 0" width="60" height="60" color="#191c22" material="shader:flat; repeat:6 6"></a-plane>
 
@@ -456,7 +460,7 @@ if(window.AFRAME){
   <a-entity id="field"></a-entity>
 
   <a-entity id="helpWrap" position="0 1.5 -4">
-    <a-entity ktext="value: 가만히 있으면 시간이 느려지고, 움직이면 흘러요!\n총잡이를 방아쇠(폰=탭)로 쏘고, 날아오는 총알은 몸을 움직여 피하세요; color:#2a3850; size:0.17; bg:#ffffffdd"></a-entity>
+    <a-entity ktext="value: 가만히 있으면 시간이 느려지고, 움직이면 흘러요!\n중앙 + 에임으로 총잡이를 조준해 발사하고, 날아오는 총알은 움직여 피하세요; color:#2a3850; size:0.17; bg:#ffffffdd"></a-entity>
   </a-entity>
 
   <a-entity id="startWrap" position="0 2.3 -4">
@@ -480,19 +484,15 @@ if(window.AFRAME){
       <a-image id="reticle" position="0 0 -1.4" width="0.16" height="0.16" material="transparent:true; opacity:0.85; depthTest:false" visible="false"></a-image>
       <a-entity cursor="rayOrigin:mouse" raycaster="objects:.clickable; far:40"></a-entity>
     </a-camera>
-    <a-entity id="rhand" laser-controls="hand:right" shootgun raycaster="objects:.clickable; far:40; lineColor:#4af" cursor="fuse:false; downEvents:triggerdown; upEvents:triggerup"></a-entity>
-    <a-entity id="lhand" laser-controls="hand:left"  shootgun raycaster="objects:.clickable; far:40; lineColor:#4af" cursor="fuse:false; downEvents:triggerdown; upEvents:triggerup"></a-entity>
+    <a-entity id="rhand" laser-controls="hand:right" vrfire raycaster="objects:.clickable; far:40; lineColor:#4af" cursor="fuse:false; downEvents:triggerdown; upEvents:triggerup"></a-entity>
+    <a-entity id="lhand" laser-controls="hand:left"  vrmove raycaster="objects:.clickable; far:40; lineColor:#4af" cursor="fuse:false; downEvents:triggerdown; upEvents:triggerup"></a-entity>
   </a-entity>
 </a-scene>
 
 <a href="index.html" class="back">← 메뉴</a>
-<div id="hint">🥽 VR: 멈추면 느린시간·움직이면 시간흐름 · 적 쏘고 총알 피하기! · 📱 폰: 방향패드로 이동(=시간이 흐르고 회피)·발사·정면</div>
+<div id="hint">움직이면 시간이 흐르고, 멈추면 느려져요 · 중앙 + 에임으로 조준 → 발사 · 🖥 WASD+발사버튼/스페이스 · 📱 조이스틱 이동·자이로 조준·발사 · 🥽 왼스틱 이동·오른트리거 발사(헤드 조준)</div>
 <div id="mctl">
-  <div id="mpad">
-    <button class="mb" data-d="f" aria-label="앞">▲</button>
-    <div class="mrow"><button class="mb" data-d="l" aria-label="왼쪽">◀</button><button class="mb" data-d="r" aria-label="오른쪽">▶</button></div>
-    <button class="mb" data-d="b" aria-label="뒤">▼</button>
-  </div>
+  <div id="mjoy"><div id="mknob"></div></div>
   <div id="mact"><button id="mcenter">⟳ 정면</button><button id="mfire">● 발사</button></div>
 </div>
 
@@ -569,13 +569,13 @@ window.__enemyShoot=function(enemyEl){ if(!window.__shotPlaying || enemyEl.datas
   b.setAttribute('bullet','dx:'+(dx/d).toFixed(3)+'; dy:'+(dy/d).toFixed(3)+'; dz:'+(dz/d).toFixed(3)+'; speed:5.5; mine:false');
   if(tex('tracer')) b.setAttribute('src', GFX.tracer());
   field.appendChild(b); bulletHead(b, '#ff7a3c', 0.3); }; // 적 총알: 밝은 주황빨강 머리
-// 내 총알 발사
+// 내 총알 발사 — 적 총알과 '동일한 모양·색'(트레이서+주황빨강 머리), 동일한 시간물리
 window.__playerShoot=function(sx,sy,sz,dx,dy,dz){ if(!window.__shotPlaying) return; if(window.SND) SND.playerShot();
-  if(tex('muzzle')) burst(GFX.muzzle(), (sx+dx*0.25).toFixed(2), (sy+dy*0.25).toFixed(2), (sz+dz*0.25).toFixed(2), 0.5, 75, 1.8);
+  if(tex('muzzle')) burst(GFX.muzzle(), (sx+dx*0.3).toFixed(2), (sy+dy*0.3).toFixed(2), (sz+dz*0.3).toFixed(2), 0.5, 75, 1.8);
   var b=document.createElement('a-image'); b.setAttribute('class','bullet mybullet');
-  b.setAttribute('width','0.42'); b.setAttribute('height','0.12'); b.setAttribute('material','shader:flat; transparent:true; depthTest:false; blending:additive');
-  b.setAttribute('position', sx+' '+sy+' '+sz); b.setAttribute('bullet','dx:'+dx.toFixed(3)+'; dy:'+dy.toFixed(3)+'; dz:'+dz.toFixed(3)+'; speed:14; mine:true');
-  if(tex('tracer')) b.setAttribute('src', GFX.tracer()); field.appendChild(b); bulletHead(b, '#aee4ff', 0.24); }; // 내 총알: 밝은 청백색 머리
+  b.setAttribute('width','0.5'); b.setAttribute('height','0.14'); b.setAttribute('material','shader:flat; transparent:true; depthTest:false; blending:additive');
+  b.setAttribute('position', sx+' '+sy+' '+sz); b.setAttribute('bullet','dx:'+dx.toFixed(3)+'; dy:'+dy.toFixed(3)+'; dz:'+dz.toFixed(3)+'; speed:8.5; mine:true');
+  if(tex('tracer')) b.setAttribute('src', GFX.tracer()); field.appendChild(b); bulletHead(b, '#ff7a3c', 0.3); }; // 적과 동일한 주황빨강
 window.__killEnemy=function(el){ if(el.dataset.dead) return; el.dataset.dead='1'; score++; updateHUD(); if(window.SND) SND.enemyDeath();
   try{ if(tex('enemy')) el.setAttribute('src', GFX.enemyHit(el.dataset.variant|0)); }catch(e){}
   var px=0,py=1,pz=-5; try{ var v=new AFRAME.THREE.Vector3(); el.object3D.getWorldPosition(v); px=v.x; py=v.y+0.15; pz=v.z; }catch(e){}
@@ -584,34 +584,41 @@ window.__killEnemy=function(el){ if(el.dataset.dead) return; el.dataset.dead='1'
   setTimeout(function(){ if(el.parentNode) el.parentNode.removeChild(el); },130); };
 window.__playerHit=function(b){ if(b.dataset.dead) return; b.dataset.dead='1'; if(b.parentNode) b.parentNode.removeChild(b); lives--; updateHUD(); flash(); if(window.SND) SND.playerHit(); if(lives<=0) endGame(); };
 
-// 마우스/시선 클릭으로도 처치(PC·폰)
-scene.addEventListener('click', function(evt){ var el=evt.target; if(!el) return;
-  if(el.id==='startBtn'){ startGame(); return; }
-  if(window.__shotPlaying && el.classList && el.classList.contains('enemy') && !evt.target.sceneEl.is('vr-mode')){ window.__killEnemy(el); } });
+// 시작 버튼만 클릭 처리(적 클릭처치/화면탭 사격은 제거 — 사격은 중앙 +에임에서만)
+scene.addEventListener('click', function(evt){ var el=evt.target; if(el && el.id==='startBtn') startGame(); });
+// 화면 탭으로는 더 이상 사격하지 않음(시작 버튼 탭만 vr-common이 click으로 전달)
+window.__vrTapAt=function(){};
 
-// 모바일: 빈 곳 탭 → 카메라 정면으로 사격 (vr-common이 .clickable 못 맞힌 탭을 전달)
-// 단, 방향패드/버튼을 만진 직후면 오발사 방지
-window.__vrTapAt=function(x,y,ndc,cam,ray){ if(!window.__shotPlaying) return;
-  if(Date.now()-(window.__mctlTouch||0)<500) return;
-  try{ var o=ray.ray.origin, d=ray.ray.direction; window.__playerShoot(o.x,o.y,o.z, d.x,d.y,d.z); }catch(e){} };
+/* ===== 통합 사격: 모든 플랫폼이 '화면 중앙 +에임'(헤드/카메라 정면)에서 발사 ===== */
+window.__fireFromCamera=function(){ if(!window.__shotPlaying||!scene.camera||!window.THREE) return; try{
+  var q=new THREE.Quaternion(), s=new THREE.Vector3(), d=new THREE.Vector3();
+  scene.camera.getWorldPosition(s); scene.camera.getWorldQuaternion(q); d.set(0,0,-1).applyQuaternion(q);
+  window.__playerShoot(s.x,s.y,s.z, d.x,d.y,d.z); }catch(e){} };
 
-/* ===== 모바일 조작: 방향패드 이동(=시간 흐름·회피) + 발사 + 정면(중앙정렬) ===== */
-(function mobileControls(){
-  var isTouch=(('ontouchstart' in window)||(navigator.maxTouchPoints>0)); if(!isTouch) return;
-  var ui=document.getElementById('mctl'); if(!ui) return; ui.classList.add('show');
-  var rigEl=document.getElementById('rig'); var held={f:0,b:0,l:0,r:0};
+/* ===== 통합 이동: __moveVec(x=우측,z=전방)을 카메라 기준으로 rig에 적용. 모바일 조이스틱/VR 썸스틱 공용 ===== */
+window.__moveVec={x:0,z:0};
+(function moveSystem(){ var rigEl=document.getElementById('rig'); var last=performance.now();
+  function loop(now){ var dt=Math.min(0.05,(now-last)/1000); last=now;
+    try{ if(window.__shotPlaying && rigEl && rigEl.object3D && scene.camera && window.THREE){
+      var mv=window.__moveVec, mx=mv.x||0, mz=mv.z||0;
+      if(mx||mz){ var q=new THREE.Quaternion(); scene.camera.getWorldQuaternion(q);
+        var f=new THREE.Vector3(0,0,-1).applyQuaternion(q); f.y=0; if(f.lengthSq()<1e-4) f.set(0,0,-1); f.normalize();
+        var rt=new THREE.Vector3(1,0,0).applyQuaternion(q); rt.y=0; if(rt.lengthSq()<1e-4) rt.set(1,0,0); rt.normalize();
+        var sp=2.8*dt, p=rigEl.object3D.position;
+        p.x += (f.x*mz+rt.x*mx)*sp; p.z += (f.z*mz+rt.z*mx)*sp;
+        var R=8.5; if(p.x>R)p.x=R; if(p.x<-R)p.x=-R; if(p.z>R)p.z=R; if(p.z<-R)p.z=-R;
+      }
+    } }catch(e){}
+    requestAnimationFrame(loop); }
+  requestAnimationFrame(loop);
+})();
+
+/* ===== 화면 조작: 발사 버튼(PC·모바일) + 모바일 조이스틱/정면 버튼 ===== */
+(function screenControls(){
+  var isTouch=(('ontouchstart' in window)||(navigator.maxTouchPoints>0));
+  var ui=document.getElementById('mctl'); if(!ui) return; ui.classList.add('show'); if(isTouch) ui.classList.add('touch');
+  var rigEl=document.getElementById('rig');
   function mark(){ window.__mctlTouch=Date.now(); }
-  function bindHold(btn,dir){
-    function on(e){ e.preventDefault(); mark(); held[dir]=1; btn.classList.add('on'); }
-    function off(e){ if(e&&e.preventDefault) e.preventDefault(); held[dir]=0; btn.classList.remove('on'); }
-    btn.addEventListener('touchstart',on,{passive:false}); btn.addEventListener('touchend',off,{passive:false}); btn.addEventListener('touchcancel',off,{passive:false});
-    btn.addEventListener('mousedown',on); btn.addEventListener('mouseup',off); btn.addEventListener('mouseleave',off);
-  }
-  Array.prototype.forEach.call(ui.querySelectorAll('.mb'), function(b){ bindHold(b, b.dataset.d); });
-  function fireForward(){ if(!window.__shotPlaying||!scene.camera||!window.THREE) return; try{
-    var q=new THREE.Quaternion(), s=new THREE.Vector3(), d=new THREE.Vector3();
-    scene.camera.getWorldPosition(s); scene.camera.getWorldQuaternion(q); d.set(0,0,-1).applyQuaternion(q);
-    window.__playerShoot(s.x,s.y,s.z, d.x,d.y,d.z); }catch(e){} }
   function recenter(){ try{
     var lc=scene.camera&&scene.camera.el&&scene.camera.el.components['look-controls'];
     if(lc){ if(lc.pitchObject) lc.pitchObject.rotation.x=0; if(lc.yawObject) lc.yawObject.rotation.y=0;
@@ -619,25 +626,34 @@ window.__vrTapAt=function(x,y,ndc,cam,ray){ if(!window.__shotPlaying) return;
       if(lc.magicWindowDeltaEuler&&lc.magicWindowDeltaEuler.set) lc.magicWindowDeltaEuler.set(0,0,0); }
     if(rigEl&&rigEl.object3D) rigEl.object3D.position.set(0,0,0);
   }catch(e){} }
-  var fb=document.getElementById('mfire'); if(fb){ fb.addEventListener('touchstart',function(e){ e.preventDefault(); mark(); fireForward(); },{passive:false}); fb.addEventListener('click',function(e){ e.preventDefault(); fireForward(); }); }
-  var cb=document.getElementById('mcenter'); if(cb){ cb.addEventListener('touchstart',function(e){ e.preventDefault(); mark(); recenter(); },{passive:false}); cb.addEventListener('click',function(e){ e.preventDefault(); recenter(); }); }
-  // 이동 루프: 눌린 방향으로 rig를 카메라 기준 이동 → 카메라 월드좌표가 변해 시간이 흐르고 총알을 회피
-  var last=performance.now();
-  function loop(now){ var dt=Math.min(0.05,(now-last)/1000); last=now;
-    try{ if(window.__shotPlaying && rigEl && rigEl.object3D && scene.camera && window.THREE){
-      var mx=(held.r-held.l), mz=(held.b-held.f);
-      if(mx||mz){ var q=new THREE.Quaternion(); scene.camera.getWorldQuaternion(q);
-        var f=new THREE.Vector3(0,0,-1).applyQuaternion(q); f.y=0; if(f.lengthSq()<1e-4) f.set(0,0,-1); f.normalize();
-        var rt=new THREE.Vector3(1,0,0).applyQuaternion(q); rt.y=0; if(rt.lengthSq()<1e-4) rt.set(1,0,0); rt.normalize();
-        var sp=2.6*dt, p=rigEl.object3D.position;
-        p.x += (f.x*(-mz)+rt.x*mx)*sp; p.z += (f.z*(-mz)+rt.z*mx)*sp;
-        var R=8.5; if(p.x>R)p.x=R; if(p.x<-R)p.x=-R; if(p.z>R)p.z=R; if(p.z<-R)p.z=-R;
-      }
-    } }catch(e){}
-    requestAnimationFrame(loop); }
-  requestAnimationFrame(loop);
+  // 발사 버튼(PC·모바일 공통) → 중앙 +에임에서 발사
+  var fb=document.getElementById('mfire'); if(fb){
+    fb.addEventListener('touchstart',function(e){ e.preventDefault(); mark(); window.__fireFromCamera(); },{passive:false});
+    fb.addEventListener('click',function(e){ e.preventDefault(); window.__fireFromCamera(); }); }
+  // 정면(중앙정렬) 버튼 — 모바일 자이로 재정렬
+  var cb=document.getElementById('mcenter'); if(cb){
+    cb.addEventListener('touchstart',function(e){ e.preventDefault(); mark(); recenter(); },{passive:false});
+    cb.addEventListener('click',function(e){ e.preventDefault(); recenter(); }); }
+  // PC 편의: 스페이스바로도 발사(화면 클릭 사격 아님)
+  window.addEventListener('keydown',function(e){ if(e.code==='Space'||e.key===' '){ e.preventDefault(); window.__fireFromCamera(); } });
+
+  /* 아날로그 조이스틱(모바일): 베이스 안에서 노브를 끌면 __moveVec 설정 → rig 이동(=시간 흐름·회피) */
+  var joy=document.getElementById('mjoy'), knob=document.getElementById('mknob');
+  if(isTouch && joy && knob){
+    var active=false, cxp=0, cyp=0, R=52;
+    function setKnob(dx,dy){ var len=Math.sqrt(dx*dx+dy*dy); if(len>R){ dx=dx/len*R; dy=dy/len*R; }
+      knob.style.transform='translate('+dx+'px,'+dy+'px)';
+      window.__moveVec.x=dx/R; window.__moveVec.z=-dy/R; } // 위로=전방
+    function start(e){ active=true; mark(); var t=e.touches?e.touches[0]:e; var r=joy.getBoundingClientRect();
+      cxp=r.left+r.width/2; cyp=r.top+r.height/2; move(e); if(e.preventDefault) e.preventDefault(); }
+    function move(e){ if(!active) return; var t=e.touches?e.touches[0]:e; setKnob(t.clientX-cxp, t.clientY-cyp); if(e.preventDefault) e.preventDefault(); }
+    function end(e){ active=false; window.__moveVec.x=0; window.__moveVec.z=0; knob.style.transform='translate(0,0)'; }
+    joy.addEventListener('touchstart',start,{passive:false}); joy.addEventListener('touchmove',move,{passive:false});
+    joy.addEventListener('touchend',end,{passive:false}); joy.addEventListener('touchcancel',end,{passive:false});
+  }
   if(scene){ scene.addEventListener('enter-vr',function(){ ui.classList.remove('show'); }); scene.addEventListener('exit-vr',function(){ ui.classList.add('show'); }); }
-  window.__MOBILE_TEST__={ press:function(d){ held[d]=1; }, release:function(d){ held[d]=0; }, fire:fireForward, recenter:recenter,
+  window.__MOBILE_TEST__={ fire:function(){ window.__fireFromCamera(); }, recenter:recenter,
+    setMove:function(x,z){ window.__moveVec.x=x; window.__moveVec.z=z; },
     get pos(){ var p=rigEl&&rigEl.object3D?rigEl.object3D.position:{x:0,z:0}; return {x:p.x,z:p.z}; } };
 })();
 

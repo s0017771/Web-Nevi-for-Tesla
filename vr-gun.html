@@ -13,6 +13,18 @@
 function GVS(name, variant){ try{ return window.GUNVIZ ? (name==='enemy'?GUNVIZ.enemyTexture(variant):GUNVIZ[name+'Texture']()).src : ''; }catch(e){ return ''; } }
 
 if(window.AFRAME){
+  /* ── 곡선 항로: 깊이(z)에 따라 중심선이 좌우·상하로 휘는 공간 곡선(멀수록 크게, 가까우면 0).
+     시간에 따라 완만히 흐른다. 멀리 있는 터널·적이 곡선으로 다가오고 가까이 올수록 화면 중앙으로 펴짐. */
+  var CURVE_BEND=7.5;
+  function curveCenter(z, t){
+    var ph = t*0.00042 - z*0.085;                       // 공간(z)+시간 위상 → S자 곡선이 흐름
+    var cx = Math.sin(ph)*0.62 + Math.sin(ph*0.5+1.1)*0.38;
+    var cy = Math.sin(ph*0.72+2.0)*0.46 + Math.sin(ph*0.33+0.4)*0.2;
+    var df = (-z)/46; df = df<0?0:(df>1?1:df); df=df*df;  // 가까이(z→0) 0 → 중앙, 멀수록 휨
+    return { x: cx*df*CURVE_BEND, y: cy*df*CURVE_BEND*0.7 };
+  }
+  window.__curveCenter = curveCenter;                    // 게임 스크립트(뱅크)에서도 사용
+
   /* 함선 캐넌: 오른트리거=미사일 발사(컨트롤러가 가리키는 방향) + 총구 섬광. 왼스틱=이동(thumbstick). */
   AFRAME.registerComponent('gun',{
     init:function(){
@@ -71,7 +83,7 @@ if(window.AFRAME){
       p.x+=d.dx*d.speed*k; p.y+=d.dy*d.speed*k; p.z+=d.dz*d.speed*k; this._life+=k;
       var es=document.querySelectorAll('.enemy:not([data-dead])');
       for(var i=0;i<es.length;i++){ es[i].object3D.getWorldPosition(this._v);
-        if(this._segDist(this._v, this._prev, p)<0.5){ if(typeof window.killEnemy==='function') window.killEnemy(es[i]); this._remove(); return; } }
+        if(this._segDist(this._v, this._prev, p)<0.3){ if(typeof window.killEnemy==='function') window.killEnemy(es[i]); this._remove(); return; } }
       if(this._life>2.6 || p.z<-46 || Math.abs(p.x)>34 || Math.abs(p.y)>34){ this._remove(); } },
     remove:function(){ if(this.el.getObject3D('m')) this.el.removeObject3D('m'); },
     _remove:function(){ if(this.el.getObject3D('m')) this.el.removeObject3D('m'); if(this.el.parentNode) this.el.parentNode.removeChild(this.el); }
@@ -119,16 +131,18 @@ if(window.AFRAME){
     remove:function(){ if(this.el.getObject3D('bolt')) this.el.removeObject3D('bolt'); }
   });
 
-  // 네온 바닥/기둥이 다가오는 효과(전진감) — 지나가면 뒤로 되돌림(루프)
+  // 네온 게이트 링 — 플레이어 쪽으로 흐르며, 곡선 항로를 따라 좌우·상하로 휨(멀수록 크게).
   AFRAME.registerComponent('scroll',{
     schema:{speed:{default:7}, reset:{default:-44}, limit:{default:4}},
     tick:function(t,dt){ if(!window.__gunPlaying) return; var p=this.el.object3D.position; p.z += this.data.speed*((dt||16)/1000);
-      if(p.z>this.data.limit){ p.z += (this.data.reset-this.data.limit); } }
+      if(p.z>this.data.limit){ p.z += (this.data.reset-this.data.limit); }
+      var c=curveCenter(p.z, t); p.x=c.x; p.y=1.4+c.y; }
   });
-  // 적: 앞(플레이어)으로 다가옴. 일부는 중간에 총알 발사. 플레이어에 닿으면 피해.
+  // 적: 곡선 항로를 따라 다가옴(멀리선 휘어 있다가 가까이 올수록 제 레인으로 펴짐). 일부는 총알 발사.
   AFRAME.registerComponent('approach',{
     schema:{speed:{default:4.6}},
     tick:function(t,dt){ if(!window.__gunPlaying || this.el.dataset.dead) return; var p=this.el.object3D.position; p.z += this.data.speed*((dt||16)/1000);
+      var c=curveCenter(p.z, t); var lane=parseFloat(this.el.dataset.lane||'0'); p.x=lane+c.x; p.y=1.4+c.y;
       if(this.el.dataset.shooter==='1' && this.el.dataset.shot!=='1' && p.z>-9){ this.el.dataset.shot='1'; if(window.__gunEnemyShoot) window.__gunEnemyShoot(this.el); }
       if(p.z>1.3){ if(window.__gunReached) window.__gunReached(this.el); } }
   });
@@ -198,9 +212,12 @@ if(window.AFRAME){
       var mat=new THREE.MeshBasicMaterial({color:0xbfe8ff, transparent:true, opacity:0.85, blending:THREE.AdditiveBlending, depthWrite:false});
       for(var i=0;i<64;i++){ var m=new THREE.Mesh(new THREE.BoxGeometry(0.02,0.02,1), mat.clone()); this._reset(m,true); this.g.add(m); this.stars.push(m); }
       this.el.setObject3D('warp', this.g); },
-    _reset:function(m,initial){ m.position.set((Math.random()*2-1)*8, Math.random()*5.5+0.1, initial?-(Math.random()*46):-46);
+    _reset:function(m,initial){ m.userData.bx=(Math.random()*2-1)*8; m.userData.by=Math.random()*5.5-1.2;   // 기준 좌표(곡선 오프셋 전)
+      m.position.set(m.userData.bx, m.userData.by, initial?-(Math.random()*46):-46);
       m.scale.z=Math.random()*5+2; var o=0.3+Math.random()*0.6; if(m.material) m.material.opacity=o; },
-    tick:function(t,dt){ if(!window.__gunPlaying) return; var k=(dt||16)/1000; for(var i=0;i<this.stars.length;i++){ var m=this.stars[i]; m.position.z+=19*k; if(m.position.z>3) this._reset(m,false); } }
+    tick:function(t,dt){ if(!window.__gunPlaying) return; var k=(dt||16)/1000;
+      for(var i=0;i<this.stars.length;i++){ var m=this.stars[i]; m.position.z+=19*k; if(m.position.z>3){ this._reset(m,false); continue; }
+        var c=curveCenter(m.position.z, t); m.position.x=m.userData.bx+c.x*1.2; m.position.y=1.4+(m.userData.by)+c.y*1.2; } }
   });
 }
 </script>
@@ -394,7 +411,7 @@ function spawnEnemy(){ if(!window.__gunPlaying) return; var L=curLV(); if(docume
   var e=document.createElement('a-entity'); e.setAttribute('class','enemy clickable');
   e.setAttribute('enemy-ship','variant:'+variant);                 // 실제 3D 셰이딩 외계 함선
   e.setAttribute('position', lane+' 1.4 -20'); e.setAttribute('approach','speed: '+rand(L.spd[0],L.spd[1]).toFixed(1));
-  e.dataset.shooter = Math.random()<L.shooter ? '1':'0'; e.dataset.variant=variant;
+  e.dataset.shooter = Math.random()<L.shooter ? '1':'0'; e.dataset.variant=variant; e.dataset.lane=lane;
   // 3D 함선은 틈이 있어 레이캐스트가 샐 수 있어, 보이지 않는 박스 콜라이더(투명·visible)를 자식으로 둠
   e.innerHTML='<a-box class="clickable" width="1.4" height="1.2" depth="1.0" material="shader:flat; opacity:0; transparent:true" data-hitbox="1"></a-box>';
   field.appendChild(e);
@@ -526,6 +543,10 @@ function recenter(){ off.x=0; off.y=0; aim.x=0; aim.y=0; updateReticle(); try{ i
 function moveLoop(){ var mx=clampN(joyVec.x+keyVec.x,-1,1), my=clampN((-joyVec.y)+keyVec.y,-1,1);
   if(mx||my){ var sp=0.08;
     off.x=clampN(off.x+mx*sp,-LIMX,LIMX); off.y=clampN(off.y+my*sp,LIMY_DN,LIMY_UP); applyRig(); }
+  // 곡선 항로를 따라 시점 미세 뱅크(비VR). 멀리 터널이 휘는 방향으로 살짝 기울임.
+  try{ if(window.__gunPlaying && rig && rig.object3D && window.__curveCenter && !(scene.is&&scene.is('vr-mode'))){
+    var cc=window.__curveCenter(-32, performance.now()); rig.object3D.rotation.z=clampN(-cc.x*0.014,-0.08,0.08);
+  } }catch(e){}
   requestAnimationFrame(moveLoop); }
 requestAnimationFrame(moveLoop);
 window.__gunStick=function(x,y){ joyVec.x=x||0; joyVec.y=y||0; };   // VR 스틱 → 이동
