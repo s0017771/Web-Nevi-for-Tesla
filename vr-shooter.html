@@ -87,22 +87,6 @@ if(window.AFRAME){
       if(this.data.type==='accel') sp*=(1+this.t*0.12); else if(this.data.type==='decel') sp*=Math.max(0.25,1-this.t*0.08);
       this.t+=k*sp; var p=this.el.object3D.position; p.x=this.bx+Math.sin(this.t)*this.data.ampx; p.y=this.by+(this.data.ampy?Math.sin(this.t*1.6)*this.data.ampy:0); }
   });
-  /* 탄착 확대 뷰(스코프): 메인 렌더 후 두 번째 카메라로 우상단 작은 뷰포트에 탄착점을 확대 렌더 */
-  /* 실시간 조준 스코프: 메인 카메라의 '정면(크로스헤어)'을 그대로, 좁은 FOV로 확대해 우상단에 렌더.
-     충전(조준) 중에만 활성 → 비용은 그 짧은 구간에만. warmup으로 첫 사용 끊김 방지. */
-  AFRAME.registerComponent('scope',{
-    init:function(){ this.active=false; this.cam=new THREE.PerspectiveCamera(18,1,0.1,1500); this.fov=18; this._p=new THREE.Vector3(); this._q=new THREE.Quaternion(); this._warm=false; window.__scope=this; },
-    show:function(){ this.active=true; }, hide:function(){ this.active=false; },
-    _rect:function(){ var se=this.el; var W=se.clientWidth||window.innerWidth, H=se.clientHeight||window.innerHeight, sw=Math.round(Math.min(W,H)*0.34), m=14; return {W:W,H:H,sw:sw,m:m}; },
-    _draw:function(vx,vy,vw,vh){ var se=this.el, r=se.renderer, main=se.camera; if(!r||!main) return;
-      main.getWorldPosition(this._p); main.getWorldQuaternion(this._q); this.cam.position.copy(this._p); this.cam.quaternion.copy(this._q);
-      this.cam.fov=this.fov; this.cam.aspect=1; this.cam.updateProjectionMatrix(); this.cam.updateMatrixWorld();
-      var g=this._rect();
-      try{ r.setScissorTest(true); r.setViewport(vx,vy,vw,vh); r.setScissor(vx,vy,vw,vh); r.clearDepth(); r.render(se.object3D, this.cam);
-        r.setScissorTest(false); r.setViewport(0,0,g.W,g.H); }catch(e){ this.active=false; try{ r.setScissorTest(false); r.setViewport(0,0,g.W,g.H); }catch(e2){} } },
-    warmup:function(){ if(this._warm) return; var se=this.el; if(!se.renderer||!se.camera) return; this._warm=true; this._draw(0,0,4,4); },
-    tock:function(){ if(!this.active) return; var g=this._rect(); this._draw(g.W-g.sw-g.m, g.H-g.m-g.sw, g.sw, g.sw); }
-  });
   /* 정적 무대에 캔버스 텍스처 입히기: 씬 로드 후 1회 __skinScene 호출 */
   AFRAME.registerComponent('skin',{
     init:function(){ var self=this; var run=function(){ if(window.__skinScene) window.__skinScene(); };
@@ -153,13 +137,25 @@ if(window.AFRAME){
     box-shadow:0 4px 14px #0009;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:none}
   #fireBtn.on{display:flex;align-items:center;justify-content:center}
   #fireBtn:active{transform:scale(0.94);filter:brightness(1.12)}
-  /* 탄착 확대 뷰 테두리 + 보정 라벨(실제 확대 영상은 그 안에 WebGL로 렌더됨) */
-  #scopeFrame{position:fixed;top:14px;right:14px;z-index:12;display:none;border:2px solid #cfe0f5;border-radius:10px;box-shadow:0 2px 12px #000a;pointer-events:none}
-  #scopeFrame.on{display:block}
-  #scopeFrame .cx,#scopeFrame .cy{position:absolute;left:50%;top:50%;background:#ff5a3ccc}
-  #scopeFrame .cx{width:14px;height:2px;transform:translate(-50%,-50%)}
-  #scopeFrame .cy{width:2px;height:14px;transform:translate(-50%,-50%)}
-  #scopeLbl{position:absolute;left:-2px;right:-2px;bottom:0;transform:translateY(100%);text-align:center;color:#fff;font-size:.72rem;font-weight:bold;text-shadow:0 1px 2px #000;background:#0b0f17d8;border-radius:0 0 8px 8px;padding:2px 4px}
+  /* 빗나감 오차 숫자(짧음/넘침·좌/우) */
+  #missHint{position:fixed;left:50%;top:58%;transform:translate(-50%,0);z-index:12;display:none;pointer-events:none;
+    color:#ffdf8a;font-size:1rem;font-weight:bold;text-shadow:0 1px 3px #000;background:#0b0f17d0;border:1px solid #5a4a2a;border-radius:9px;padding:4px 12px;white-space:nowrap}
+  /* 적 위치 마커(먼 적도 항상 보이게 — 화면에 투영, 크기 일정) */
+  #enemyMarker{position:fixed;z-index:11;display:none;transform:translate(-50%,-50%);pointer-events:none;text-align:center}
+  #enemyMarker .dot{width:20px;height:20px;margin:0 auto;border:2px solid #ff6a4a;border-radius:3px;transform:rotate(45deg);box-shadow:0 0 6px #000}
+  #enemyMarker .d{margin-top:3px;color:#fff;font-size:.72rem;font-weight:bold;text-shadow:0 1px 2px #000;background:#0b0f17cc;border-radius:5px;padding:0 5px;display:inline-block}
+  /* 명중/피격 중앙 알림 */
+  #centerMsg{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);z-index:13;display:none;pointer-events:none;
+    font-size:2rem;font-weight:900;text-shadow:0 2px 6px #000}
+  @keyframes popMsg{0%{opacity:0;transform:translate(-50%,-50%) scale(0.6)}18%{opacity:1;transform:translate(-50%,-50%) scale(1.15)}40%{transform:translate(-50%,-50%) scale(1)}100%{opacity:0;transform:translate(-50%,-62%) scale(1)}}
+  #centerMsg.on{display:block;animation:popMsg 1s ease-out}
+  /* 명중 히트마커(크로스헤어 주변 X) */
+  #hitmark{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) rotate(45deg);z-index:13;width:34px;height:34px;display:none;pointer-events:none}
+  #hitmark::before,#hitmark::after{content:"";position:absolute;background:#fff;box-shadow:0 0 3px #000}
+  #hitmark::before{left:50%;top:0;width:3px;height:34px;transform:translateX(-50%)}
+  #hitmark::after{top:50%;left:0;height:3px;width:34px;transform:translateY(-50%)}
+  @keyframes hm{0%{opacity:0;width:14px;height:14px}30%{opacity:1}100%{opacity:0;width:40px;height:40px}}
+  #hitmark.on{display:block;animation:hm .32s ease-out}
   /* 모바일 비네트: 가장자리를 어둡게 해 화면에 입체 프레임감(VR엔 영향 없음) */
   #vignette{position:fixed;inset:0;z-index:8;pointer-events:none;display:none;box-shadow:inset 0 0 180px 60px rgba(8,16,24,0.42)}
   #vignette.on{display:block}
@@ -173,7 +169,7 @@ if(window.AFRAME){
 </head>
 <body>
 <a-scene background="color:#c3d9e8" fog="type:linear; color:#c3d9e8; near:8; far:135" vr-mode-ui="enabled:true" device-orientation-permission-ui="enabled:true"
-  renderer="colorManagement:true; physicallyCorrectLights:true; toneMapping:ACESFilmic; exposure:1.05; antialias:true; highRefreshRate:true" skygrad skin scope>
+  renderer="colorManagement:true; physicallyCorrectLights:true; toneMapping:ACESFilmic; exposure:1.05; antialias:true; highRefreshRate:true" skygrad skin>
   <a-sky color="#9ec3de"></a-sky>
   <a-plane id="ground" rotation="-90 0 0" width="200" height="220" color="#6f9a54" material="roughness:1; metalness:0"></a-plane>
   <a-plane id="lane" rotation="-90 0 0" width="26" height="80" position="0 0.01 -30" color="#7caa5c" material="roughness:1; metalness:0"></a-plane>
@@ -259,7 +255,10 @@ if(window.AFRAME){
 <div id="vignette"></div>
 <div id="hitflash"></div>
 <div id="distLbl"></div>
-<div id="scopeFrame"><div class="cx"></div><div class="cy"></div><div id="scopeLbl"></div></div>
+<div id="missHint"></div>
+<div id="enemyMarker"><div class="dot"></div><div class="d"></div></div>
+<div id="centerMsg"></div>
+<div id="hitmark"></div>
 <button id="fireBtn">발사</button>
 <div id="mob"><button id="recenter">🎯 중앙정렬</button></div>
 <div id="hint">🖥️ 마우스로 정중앙 +에 조준 · 좌클릭/스페이스 꾹→충전, 떼면 발사 · 📱 폰 기울여 조준 · 발사버튼 꾹→충전 · 거리 보고 과녁 위 겨냥</div>
@@ -351,18 +350,21 @@ function woodBreak(big){ try{ gctx(); var t=actx.currentTime, out=gout();
 /* ===== 조준(정중앙 고정) + 당기기(충전) → 발사 =====
    시점(자이로/마우스/헤드셋)을 돌려 정중앙 +에 맞추고, 발사버튼 꾹=충전 → 떼면 발사(시간 충전). */
 window.__drawing=false; var drawT0=0;
-window.__drawStart=function(){ if(!playing||window.__drawing) return; window.__drawing=true; drawT0=performance.now(); showPwr(true); showScope(); };
+window.__drawStart=function(){ if(!playing||window.__drawing) return; window.__drawing=true; drawT0=performance.now(); showPwr(true); };
 window.__drawPower=function(){ if(!window.__drawing) return 0; return Math.min(1,(performance.now()-drawT0)/DRAW_MS); };
-window.__drawRelease=function(sx,sy,sz,dx,dy,dz){ if(!window.__drawing) return; var pw=window.__drawPower(); window.__drawing=false; showPwr(false); hideScope();
+window.__drawRelease=function(sx,sy,sz,dx,dy,dz){ if(!window.__drawing) return; var pw=window.__drawPower(); window.__drawing=false; showPwr(false);
   if(!playing) return; if(arguments.length>=6){ fireBolt(sx,sy,sz,dx,dy,dz, pw, {owner:'me'}); } else { fireFromAim(pw); } };
 function showPwr(on){ var w=document.getElementById('pwrap'); if(w) w.style.display=on?'block':'none'; }
-/* 실시간 조준 스코프: 충전(조준) 중에만 우상단에 크로스헤어 주변 확대 표시 */
-function fovForDist(d){ if(d==null||!isFinite(d)) return 20; return Math.max(6, Math.min(26, 2*Math.atan(4/Math.max(4,d))*180/Math.PI)); }
-function showScope(){ if(!pointerMode()||GMODE==='vr'||!window.AFRAME||!window.__scope) return;
-  window.__scope.fov=fovForDist(window.__aimDistance?window.__aimDistance():null); window.__scope.show();
-  var W=window.innerWidth,H=window.innerHeight, sw=Math.round(Math.min(W,H)*0.34), m=14;
-  var fr=document.getElementById('scopeFrame'); if(fr){ fr.style.width=sw+'px'; fr.style.height=sw+'px'; fr.style.top=m+'px'; fr.style.right=m+'px'; fr.classList.add('on'); } }
-function hideScope(){ if(window.__scope) window.__scope.hide(); var f=document.getElementById('scopeFrame'); if(f) f.classList.remove('on'); }
+/* 중앙 알림(명중!/피격!) + 명중 히트마커 */
+var _msgTimer=null;
+function centerMsg(txt,color){ var e=document.getElementById('centerMsg'); if(!e) return; e.textContent=txt; e.style.color=color||'#ffd23f';
+  e.classList.remove('on'); void e.offsetWidth; e.classList.add('on'); if(_msgTimer) clearTimeout(_msgTimer); _msgTimer=setTimeout(function(){ e.classList.remove('on'); e.style.display='none'; },1000); }
+function hitMark(){ var e=document.getElementById('hitmark'); if(!e) return; e.classList.remove('on'); void e.offsetWidth; e.classList.add('on'); setTimeout(function(){ e.classList.remove('on'); },340); }
+/* 빗나감 오차 숫자(짧음/넘침·좌/우) */
+var _missTimer=null;
+function showMissHint(txt){ var e=document.getElementById('missHint'); if(!e) return; e.textContent='🎯 '+txt; e.style.display='block';
+  if(_missTimer) clearTimeout(_missTimer); _missTimer=setTimeout(function(){ e.style.display='none'; },2600); }
+function hideHints(){ ['missHint','centerMsg','hitmark','enemyMarker'].forEach(function(id){ var e=document.getElementById(id); if(e){ e.classList&&e.classList.remove('on'); e.style.display='none'; } }); }
 /* 조준 = 카메라(시선) 정면. 발사/거리 모두 정중앙 기준 */
 function aimWorld(){ var cam=scene.camera; if(!cam||!window.AFRAME) return null;
   var s=new AFRAME.THREE.Vector3(), q=new AFRAME.THREE.Quaternion(); cam.getWorldPosition(s); cam.getWorldQuaternion(q);
@@ -383,8 +385,19 @@ window.__aimDistance=aimDistance;
 function updateAimUI(){ if(window.__drawing){ var b=document.getElementById('pbar'); if(b) b.style.width=(window.__drawPower()*100).toFixed(0)+'%'; }
   if(GMODE==='pc'||GMODE==='mobile'){ var dist=playing?aimDistance():null;
     var dl=document.getElementById('distLbl'); if(dl){ if(dist!=null){ dl.style.display='block'; dl.style.left=(window.innerWidth/2)+'px'; dl.style.top=(window.innerHeight/2+22)+'px'; dl.textContent=Math.round(dist)+'m'; } else dl.style.display='none'; }
-    if(window.__scope && window.__scope.active){ window.__scope.fov=fovForDist(dist); var sl=document.getElementById('scopeLbl'); if(sl) sl.textContent = (dist!=null ? ('🔭 '+Math.round(dist)+'m') : '🔭'); } } }
-setInterval(updateAimUI, 45);
+    updateEnemyMarker(); }
+}
+/* 적 위치 마커: 먼 적도 화면에 항상 보이게(월드좌표→화면 투영, 크기 일정). 대전 전용 */
+function updateEnemyMarker(){ var em=document.getElementById('enemyMarker'); if(!em) return;
+  if(GTYPE!=='duel'||!duel||duel.over||!playing||GMODE==='vr'||!window.AFRAME){ em.style.display='none'; return; }
+  var cam=scene.camera; if(!cam){ em.style.display='none'; return; }
+  var v=new AFRAME.THREE.Vector3(duel.oppPos.x, 1.95, duel.oppPos.z); v.project(cam);
+  var W=window.innerWidth, H=window.innerHeight; var behind=v.z>1;
+  var x=(v.x*0.5+0.5)*W, y=(-v.y*0.5+0.5)*H; if(behind){ x=W-x; y=H+40; }   // 뒤쪽이면 아래 가장자리로
+  x=Math.max(24,Math.min(W-24,x)); y=Math.max(70,Math.min(H-90,y));
+  em.style.display='block'; em.style.left=x+'px'; em.style.top=y+'px';
+  var dEl=em.querySelector('.d'); if(dEl) dEl.textContent=(duel.dist||'')+'m'; }
+setInterval(updateAimUI, 40);
 
 /* ===== 탄착 마커(빗나간 내 화살이 떨어진 자리) — 조준 스코프로 재조준할 때 눈으로 확인 ===== */
 function nearestTargetPos(pos){ if(!window.AFRAME) return null; var els=document.querySelectorAll('.target'), best=null, bd=1e9, w=new AFRAME.THREE.Vector3();
@@ -401,7 +414,9 @@ function showImpactMarker(pos){ var e=document.createElement('a-entity'); e.setA
     '<a-sphere radius="0.12" position="0 0.03 0" material="shader:flat; color:#ffd23f"></a-sphere>';
   e.setAttribute('position', pos.x.toFixed(2)+' '+(pos.y+0.02).toFixed(2)+' '+pos.z.toFixed(2)); e.setAttribute('billboard',''); scene.appendChild(e);
   setTimeout(function(){ if(e.parentNode) e.parentNode.removeChild(e); }, 3200); }
-window.__playerMissLand=function(pos){ if(!pointerMode()||GMODE==='vr'||!window.AFRAME||!playing) return; showImpactMarker(pos); };
+window.__playerMissLand=function(pos){ if(!pointerMode()||GMODE==='vr'||!window.AFRAME||!playing) return;
+  showImpactMarker(pos);
+  var ref=nearestTargetPos(pos); if(ref) showMissHint(adjustText(pos, ref)); };   // 짧음/넘침·좌/우 숫자
 
 /* ===== 발사 ===== */
 function speedFor(pw){ return SPEED_MIN + Math.min(1,Math.max(0,pw))*(SPEED_MAX-SPEED_MIN); }
@@ -593,7 +608,7 @@ function levelClear(){ if(level>=20){ return win(); } toast('단계 '+level+' �
 function gameOverFail(){ endPlay('단계 '+level+' 실패 😵 (화살 소진)','점수 '+score+'  ·  최고 '+best, 200); }
 function win(){ endPlay('🏆 20단계 완주!','점수 '+score+'  ·  발사 '+shots+'발  ·  최고 '+best, 900); }
 function endPlay(title, sub, endTone){ playing=false; window.__xbowPlaying=false; if(war&&war.loop){ clearInterval(war.loop); war.loop=null; } clearTargets(); window.__wind={x:0,z:0}; war=null; setRigHeight(0);
-  try{ document.body.style.cursor='auto'; if(pointerMode()) document.getElementById('cam').setAttribute('rotation','0 0 0'); var dl=document.getElementById('distLbl'); if(dl) dl.style.display='none'; hideScope(); }catch(e){}
+  try{ document.body.style.cursor='auto'; if(pointerMode()) document.getElementById('cam').setAttribute('rotation','0 0 0'); var dl=document.getElementById('distLbl'); if(dl) dl.style.display='none'; hideHints(); }catch(e){}
   if(score>best){ best=score; try{localStorage.setItem('crossbow_best',String(best));}catch(e){} }
   document.getElementById('hud').setAttribute('visible',false);
   document.getElementById('goTitle').setAttribute('ktext','value',title);
@@ -639,16 +654,17 @@ function flashStruck(kind){ try{ var h=document.getElementById('hitflash'); if(h
   var cf=document.getElementById('camflash'); if(cf){ cf.setAttribute('visible',true); cf.setAttribute('material','opacity', kind==='hit'?0.6:0.3);
     cf.setAttribute('animation__cf','property: material.opacity; from:'+(kind==='hit'?0.6:0.3)+'; to:0; dur:'+(kind==='hit'?520:420));
     setTimeout(function(){ cf.setAttribute('visible',false); }, kind==='hit'?560:460); } }catch(e){} }
-window.__playerStruck=function(kind){ flashStruck(kind); if(kind==='hit') impactThud(); else whizBy();
+window.__playerStruck=function(kind){ flashStruck(kind); if(kind==='hit'){ impactThud(); centerMsg('피격!','#ff5a5a'); } else { whizBy(); }
   if(GTYPE==='duel' && duel && !duel.over){ if(kind==='hit') duelPlayerDamaged(); }
   else if(GTYPE==='war' && war && !war.over){ if(kind==='hit') warPlayerDamaged(); } };
 /* 내 화살이 적(.target guard)에 명중 → 모드별 */
 function enemyShot(t, prox, pos, r, mode){
-  if(mode==='duel'){ if(!duel||duel.over) return; impactFx(pos); duel.hpAi--; updateHUD();
-    if(duel.hpAi<=0){ duel.over=true; guardDown(t,pos); endPlay('🏆 승리! 적을 쓰러뜨렸다','나 '+hearts(duel.hpMe)+'  ·  적 격파', 900); return; }
-    toast('명중! 적 '+hearts(duel.hpAi)); aiTurn(); return; }
-  if(mode==='war'){ if(!war||war.over||t.dataset.dead) return; t.dataset.dead='1'; guardDown(t,pos);
-    war.down++; score=war.down; if(pos) floatText('제거!', (pos.x)+' '+((pos.y||1)+0.6)+' '+(pos.z), '#ffcf3f'); updateHUD();
+  if(mode==='duel'){ if(!duel||duel.over) return; impactFx(pos); hitMark(); duel.hpAi--; updateHUD();
+    if(pos) floatText('명중!', (pos.x)+' '+((pos.y||1)+0.7)+' '+(pos.z), '#7CFF9E');
+    if(duel.hpAi<=0){ duel.over=true; guardDown(t,pos); centerMsg('🏆 적 처치!','#7CFF9E'); endPlay('🏆 승리! 적을 쓰러뜨렸다','나 '+hearts(duel.hpMe)+'  ·  적 격파', 900); return; }
+    centerMsg('명중! 적 '+hearts(duel.hpAi),'#7CFF9E'); toast('명중! 적 '+hearts(duel.hpAi)); aiTurn(); return; }
+  if(mode==='war'){ if(!war||war.over||t.dataset.dead) return; t.dataset.dead='1'; guardDown(t,pos); hitMark();
+    war.down++; score=war.down; if(pos) floatText('제거!', (pos.x)+' '+((pos.y||1)+0.6)+' '+(pos.z), '#ffcf3f'); centerMsg('제거! '+war.down+'/'+war.total,'#ffd23f'); updateHUD();
     if(war.down>=war.total) warWin(); return; } }
 
 /* ===== 대전 모드: 서로를 쏘기(과녁X) + 생명 + 피하기 ===== */
@@ -738,10 +754,9 @@ function applyMode(){ var cb=document.getElementById('cambow'), rh=document.getE
     rh.removeAttribute('bow'); lh.removeAttribute('bow'); cam.setAttribute('look-controls','enabled:true');
     document.getElementById('crosshair').classList.remove('on'); document.getElementById('vignette').classList.remove('on');
     fb.classList.remove('on'); document.body.style.cursor='auto'; }
-  document.getElementById('mob').classList.remove('on'); hideScope();
+  document.getElementById('mob').classList.remove('on'); hideHints();
   try{ document.getElementById('vrreticle').setAttribute('visible', GMODE==='vr'); }catch(e){}
-  var dl=document.getElementById('distLbl'); if(dl) dl.style.display='none';
-  if(pointerMode() && GMODE!=='vr' && window.__scope) setTimeout(function(){ try{ window.__scope.warmup(); }catch(e){} }, 60); }
+  var dl=document.getElementById('distLbl'); if(dl) dl.style.display='none'; }
 /* aim-smooth(자이로 떨림 완화)는 look-controls 뒤에 tick하도록 런타임 부착 */
 function attachAimSmooth(){ try{ var cam=document.getElementById('cam'); if(cam && window.AFRAME && !cam.getAttribute('aim-smooth')) cam.setAttribute('aim-smooth',''); }catch(e){} }
 
@@ -800,7 +815,7 @@ window.__CROSSBOW_TEST__={ startPractice:startPractice, startDuel:startDuel, sta
   integrate:function(p0,v0,opts){ return window.__integrateBolt(p0,v0,opts); },
   groundDistance:function(s,d){ return window.__groundDistance(s,d); },
   get duelDist(){ return duel&&duel.dist; }, adjustText:adjustText, nearestTargetPos:nearestTargetPos,
-  missLand:function(p){ window.__playerMissLand(p); }, get scopeActive(){ return !!(window.__scope&&window.__scope.active); },
+  missLand:function(p){ window.__playerMissLand(p); },
   drawStart:function(){ window.__drawStart(); }, release:function(){ window.__drawRelease(); },
   get power(){ return window.__drawPower(); }, get drawing(){ return window.__drawing; },
   fireAt:function(dx,dy,dz,pw){ fireBolt(0,1.6,0, dx,dy,dz, pw==null?1:pw, {owner:'me'}); },
