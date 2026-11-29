@@ -54,27 +54,32 @@ async function main() {
   const scoreAfter = await page.evaluate(() => window.__SHOT_TEST__.score);
   check('처치 시 점수 +1', scoreAfter === scoreBefore + 1, `${scoreBefore}->${scoreAfter}`);
 
-  // 내 총알 발사 → mybullet 생성
+  // 내 총알 발사 → mybullet 생성 (적과 동일: 주황빨강 머리 자식 포함)
   await page.evaluate(() => window.__SHOT_TEST__.myShoot());
   check('내 총알 발사됨(mybullet>=1)', await page.evaluate(() => window.__SHOT_TEST__.nMine) >= 1);
+  check('내 총알 머리가 적과 동일(GFX.tracerHead #ff7a3c)', await page.evaluate(() => {
+    const b = document.querySelector('.mybullet'); const hd = b && b.querySelector('a-image');
+    return !!(hd && hd.getAttribute('src') === window.GFX.tracerHead('#ff7a3c'));
+  }));
 
   // 적 발사 → 총알 생성
   await page.evaluate(() => { window.__SHOT_TEST__.spawnEnemy(); window.__SHOT_TEST__.shootAtPlayer(); });
   check('적 총알 생성됨(bullet>=1)', await page.evaluate(() => window.__SHOT_TEST__.nBullets) >= 1);
 
-  // ── 2.5) 난이도 웨이브 / 모바일 탭 / 스프라이트 ──
-  console.log('\n[웨이브/모바일/스프라이트]');
+  // ── 2.5) 난이도 웨이브 / 중앙에임 사격 / 화면클릭 비사격 / 스프라이트 ──
+  console.log('\n[웨이브/사격/스프라이트]');
   const m0 = await page.evaluate(() => window.__SHOT_TEST__.maxEnemies);
   await page.evaluate(() => window.__SHOT_TEST__.ramp(22));
   const m1 = await page.evaluate(() => window.__SHOT_TEST__.maxEnemies);
   check('시간 경과로 최대 적 수 증가', m1 > m0, `${m0}->${m1}`);
 
-  const mineBefore = await page.evaluate(() => window.__SHOT_TEST__.nMine);
-  await page.evaluate(() => {
-    const ray = { ray: { origin: { x: 0, y: 1.6, z: 0 }, direction: { x: 0, y: 0, z: -1 } } };
-    window.__vrTapAt(100, 100, { x: 0, y: 0 }, null, ray);
-  });
-  check('모바일 탭 → 내 총알 발사', await page.evaluate(() => window.__SHOT_TEST__.nMine) > mineBefore);
+  // 중앙 +에임(카메라 정면) 발사 경로 (헤드리스는 A-Frame 카메라 없어 실제 발사는 기기 확인)
+  check('중앙에임 발사 경로 존재(__fireFromCamera)', await page.evaluate(() => typeof window.__fireFromCamera === 'function'));
+
+  // 화면 탭으로는 사격되지 않음(__vrTapAt no-op)
+  const beforeTap = await page.evaluate(() => window.__SHOT_TEST__.nMine);
+  await page.evaluate(() => window.__vrTapAt(100, 100, {}, null, { ray: { origin: {}, direction: {} } }));
+  check('화면 탭은 사격 안 함(중앙에임만)', await page.evaluate(() => window.__SHOT_TEST__.nMine) === beforeTap);
 
   const spriteOk = await page.evaluate(() => {
     const e = document.querySelector('.enemy');
@@ -154,14 +159,20 @@ async function main() {
   mp.on('pageerror', e => { if (!ignore(String(e))) merr.push(String(e)); });
   await mp.goto(APP, { waitUntil: 'load' });
   await mp.waitForTimeout(200);
-  check('모바일: 조작 UI 표시(#mctl.show)', await mp.evaluate(() => { const e = document.getElementById('mctl'); return e && e.classList.contains('show'); }));
+  check('모바일: 조작 UI 표시(#mctl.touch.show)', await mp.evaluate(() => { const e = document.getElementById('mctl'); return e && e.classList.contains('show') && e.classList.contains('touch'); }));
   check('모바일: __MOBILE_TEST__ 훅 생성', await mp.evaluate(() => !!window.__MOBILE_TEST__));
-  check('모바일: 방향패드 4개 존재', await mp.evaluate(() => document.querySelectorAll('#mpad .mb').length === 4));
+  check('모바일: 조이스틱(#mjoy/#mknob) 존재', await mp.evaluate(() => !!document.getElementById('mjoy') && !!document.getElementById('mknob')));
   check('모바일: 발사/정면 버튼 존재', await mp.evaluate(() => !!document.getElementById('mfire') && !!document.getElementById('mcenter')));
-  await mp.evaluate(() => { window.__SHOT_TEST__.start(); window.__MOBILE_TEST__.press('f'); window.__MOBILE_TEST__.fire(); window.__MOBILE_TEST__.recenter(); window.__MOBILE_TEST__.release('f'); });
+  check('모바일: __moveVec 존재', await mp.evaluate(() => !!window.__moveVec));
+  await mp.evaluate(() => { window.__SHOT_TEST__.start(); window.__MOBILE_TEST__.setMove(0.5, 1); window.__MOBILE_TEST__.fire(); window.__MOBILE_TEST__.recenter(); window.__MOBILE_TEST__.setMove(0, 0); });
   await mp.waitForTimeout(80);
   check('모바일: 입력 처리 중 에러 없음', merr.length === 0, merr.join(' | '));
   await mctx.close();
+
+  // ── 6) 데스크톱: 발사 버튼 표시, 조이스틱 숨김 ──
+  console.log('\n[데스크톱 조작]');
+  check('PC: 발사 버튼 표시', await page.evaluate(() => { const e = document.getElementById('mctl'); return e && e.classList.contains('show') && !e.classList.contains('touch'); }));
+  check('PC: __fireFromCamera / __moveVec 존재', await page.evaluate(() => typeof window.__fireFromCamera === 'function' && !!window.__moveVec));
 
   console.log(`\n에러 로그 수: ${errors.length}`);
   if (errors.length) console.log(errors.slice(0, 8).join('\n'));
