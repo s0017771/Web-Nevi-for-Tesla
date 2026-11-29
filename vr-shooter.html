@@ -140,8 +140,8 @@ if(window.AFRAME){
   #fireBtn.on{display:flex;align-items:center;justify-content:center}
   #fireBtn:active{transform:scale(0.94);filter:brightness(1.12)}
   /* 빗나감 오차 숫자(짧음/넘침·좌/우) */
-  #missHint{position:fixed;left:50%;top:60%;transform:translate(-50%,0);z-index:12;display:none;pointer-events:none;
-    color:#ffdf8a;font-size:1.05rem;font-weight:bold;text-shadow:0 1px 3px #000;background:#0b0f17e0;border:1px solid #5a4a2a;border-radius:9px;padding:5px 14px;white-space:nowrap}
+  #missHint{position:fixed;right:14px;top:14px;z-index:12;display:none;pointer-events:none;
+    color:#ffdf8a;font-size:.95rem;font-weight:bold;text-shadow:0 1px 3px #000;background:#0b0f17e0;border:1px solid #5a4a2a;border-radius:9px;padding:5px 12px;white-space:nowrap}
   #missHint.on{display:block}
   /* 적 위치 마커(적 '위'에 떠서 가리지 않음 — 화면 투영, 크기 일정) */
   #enemyMarker{position:fixed;z-index:11;display:none;transform:translate(-50%,-100%);pointer-events:none;text-align:center}
@@ -225,7 +225,7 @@ if(window.AFRAME){
     <a-plane id="duelBtn" class="clickable" width="3.4" height="0.58" position="0 -0.2 0" material="shader:flat; color:#c0504a"></a-plane>
     <a-entity ktext="value: ⚔️ 대전 (적과 1:1, 서로 쏘기); color:#fff; size:0.18" position="0 -0.2 0.02"></a-entity>
     <a-plane id="warBtn" class="clickable" width="3.4" height="0.58" position="0 -0.84 0" material="shader:flat; color:#7a4030"></a-plane>
-    <a-entity ktext="value: 🎯 전쟁 (지붕 위 저격, 보초 제거); color:#fff; size:0.18" position="0 -0.84 0.02"></a-entity>
+    <a-entity ktext="value: 🎯 전쟁 (지붕 위 저격, 단계별 적 소탕); color:#fff; size:0.18" position="0 -0.84 0.02"></a-entity>
   </a-entity>
 
   <a-entity id="gameover" visible="false" position="0 3.0 -4.2">
@@ -602,8 +602,8 @@ function hearts(n){ return n>0 ? new Array(n+1).join('❤') : '💀'; }
 function updateHUD(){ var lv=document.getElementById('lvlT'), sT=document.getElementById('scoreT'), leT=document.getElementById('leftT');
   if(GTYPE==='duel'){ lv.setAttribute('ktext','value','⚔️ 대전'); sT.setAttribute('ktext','value', duel?('나 '+hearts(duel.hpMe)):'');
     leT.setAttribute('ktext','value', duel?('적 '+hearts(duel.hpAi)+(duel.turn==='me'?'  · 내 차례':'  · 적 차례')):''); }
-  else if(GTYPE==='war'){ lv.setAttribute('ktext','value','🎯 저격'); sT.setAttribute('ktext','value', war?('나 '+hearts(war.hpMe)):'');
-    leT.setAttribute('ktext','value', war?('적 '+war.down+' / '+war.total+' 제거'):''); }
+  else if(GTYPE==='war'){ lv.setAttribute('ktext','value','🎯 저격 '+(war?war.stage:1)+'단계'); sT.setAttribute('ktext','value', war?('나 '+hearts(war.hpMe)):'');
+    leT.setAttribute('ktext','value', war?('적 '+war.down+' / '+war.total+'  (총 '+war.kills+')'):''); }
   else { lv.setAttribute('ktext','value','단계 '+level+(level>10?' 🔭':'')); sT.setAttribute('ktext','value','점수 '+score);
     leT.setAttribute('ktext','value','과녁 '+remaining+'  화살 '+boltsLeft); }
   var w=window.__wind||{x:0,z:0}; var mag=Math.sqrt(w.x*w.x+w.z*w.z); var dir = w.x>0.2?'오른쪽 ':(w.x<-0.2?'왼쪽 ':'');
@@ -697,9 +697,15 @@ function enemyShot(t, prox, pos, r, mode){
     if(pos) floatText('명중!', (pos.x)+' '+((pos.y||1)+0.7)+' '+(pos.z), '#7CFF9E');
     if(duel.hpAi<=0){ duel.over=true; guardDown(t,pos); centerMsg('🏆 적 처치!','#7CFF9E'); endPlay('🏆 승리! 적을 쓰러뜨렸다','나 '+hearts(duel.hpMe)+'  ·  적 격파', 900); return; }
     centerMsg('명중! 적 '+hearts(duel.hpAi),'#7CFF9E'); toast('명중! 적 '+hearts(duel.hpAi)); aiTurn(); return; }
-  if(mode==='war'){ if(!war||war.over||t.dataset.dead) return; t.dataset.dead='1'; guardDown(t,pos); hitMark();
-    war.down++; score=war.down; if(pos) floatText('제거!', (pos.x)+' '+((pos.y||1)+0.6)+' '+(pos.z), '#ffcf3f'); centerMsg('제거! '+war.down+'/'+war.total,'#ffd23f'); updateHUD();
-    if(war.down>=war.total) warWin(); return; } }
+  if(mode==='war'){ if(!war||war.over||t.dataset.dead) return;
+    var hp=(parseInt(t.dataset.hp||'1',10)||1)-1; t.dataset.hp=String(hp);
+    if(hp>0){ guardFlinch(t,pos); hitMark(); return; }                 // 방탄: 첫 히트는 버팀
+    t.dataset.dead='1'; guardDown(t,pos); hitMark(); war.down++; war.kills++; score=war.kills;
+    if(pos) floatText('제거!', (pos.x)+' '+((pos.y||1)+0.6)+' '+(pos.z), '#ffcf3f'); centerMsg('제거! '+war.down+'/'+war.total,'#ffd23f'); updateHUD();
+    if(war.down>=war.total){ if(war.stage<WAR_STAGES.length) advanceWarStage(); else warWin(); } return; } }
+/* 방탄 적: 맞았지만 버팀(움찔 + 붉은 스파크) */
+function guardFlinch(el,pos){ try{ if(pos) burst(pos.x,pos.y,pos.z,'#c0392b'); tone(320,140,0.08,'square',0.13);
+  var c=el.getAttribute('position'); if(c) el.setAttribute('animation__fl','property: position; from:'+c.x+' '+c.y+' '+c.z+'; to:'+c.x+' '+c.y+' '+(c.z+0.16).toFixed(2)+'; dir:alternate; dur:80; loops:2; easing:easeOutQuad'); }catch(e){} }
 
 /* ===== 대전 모드: 서로를 쏘기(과녁X) + 생명 + 피하기 ===== */
 function setupDuel(){ clearTargets(); setRigHeight(0);
@@ -737,33 +743,52 @@ function buildRooftop(){ var r=document.createElement('a-entity'); r.setAttribut
     '<a-box width="0.3" height="0.9" depth="5" position="-3.1 3.15 0.6" color="#565a61" material="roughness:0.95"></a-box>'+
     '<a-box width="0.3" height="0.9" depth="5" position="3.1 3.15 0.6" color="#565a61" material="roughness:0.95"></a-box>';
   field.appendChild(r); }
+/* 단계별 구성: 뒤로 갈수록 많고·멀고·공격적, 일부 방탄(2히트) */
+var WAR_STAGES=[
+  { guards:8,  minD:22, maxD:60, spread:12, patrolEvery:3, fireInt:1300, fireProb:0.5,  shielded:0, vmin:24, vmax:30 },
+  { guards:11, minD:30, maxD:82, spread:15, patrolEvery:2, fireInt:950,  fireProb:0.64, shielded:3, vmin:26, vmax:34 }
+];
+function clearGuards(){ ['.guard','.impactMk'].forEach(function(sel){ var xs=document.querySelectorAll(sel); for(var i=0;i<xs.length;i++) if(xs[i].parentNode) xs[i].parentNode.removeChild(xs[i]); }); }
 function setupWar(){ clearTargets(); setRigHeight(2.4);   // 지붕 위 시점
   camPitchBase = (GMODE==='pc') ? -13 : 0;                // PC 마우스룩 기준 하향각(모바일은 자이로로 내려다봄)
   try{ document.getElementById('cam').object3D.rotation.set(camPitchBase*Math.PI/180, 0, 0); }catch(e){}
-  war={total:0, down:0, over:false, hpMe:5, loop:null};
-  var mag=rand(0.3,1.6), ang=rand(0,6.28); window.__wind={ x:Math.cos(ang)*mag, z:Math.sin(ang)*mag*0.3 };
+  war={stage:1, total:0, down:0, kills:0, over:false, hpMe:5, loop:null, fireProb:0.5, vmin:24, vmax:30};
   buildRooftop();
-  var spots=[[-7,-22],[6,-26],[-3,-34],[10,-40],[-10,-44],[2,-50],[12,-56],[-13,-60]];
-  for(var i=0;i<spots.length;i++){ var g=makeGuard(spots[i][0], spots[i][1], {hp:1, color:(i%2?'#5a4030':'#3f4a34'), hat:'#20262c'});
-    if(i%3===0){ g.setAttribute('tmove','type:linear; ampx:'+rand(1.5,3).toFixed(1)+'; speed:'+rand(0.3,0.6).toFixed(2)+'; phase:'+rand(0,6.28).toFixed(2)); }
-    war.total++; }
-  document.getElementById('hud').setAttribute('visible',true); updateHUD();
-  toast('🎯 저격 — 지붕 위에서 보초병을 전원 제거! (적도 반격합니다)');
-  war.loop=setInterval(warTick, 1300); }
+  setupWarStage();
+  document.getElementById('hud').setAttribute('visible',true);
+  toast('🎯 저격 1단계 — 보초병 '+war.total+'명 전원 제거! (적도 반격합니다)'); }
+function setupWarStage(){ if(!war) return; var cfg=WAR_STAGES[Math.min(war.stage,WAR_STAGES.length)-1];
+  clearGuards();
+  var mag=rand(0.3, 1.4+war.stage*0.4), ang=rand(0,6.28); window.__wind={ x:Math.cos(ang)*mag, z:Math.sin(ang)*mag*0.3 };
+  war.total=cfg.guards; war.down=0; war.fireProb=cfg.fireProb; war.vmin=cfg.vmin; war.vmax=cfg.vmax;
+  for(var i=0;i<cfg.guards;i++){
+    var sx=+rand(-cfg.spread,cfg.spread).toFixed(1);
+    var sz=-(cfg.minD + (cfg.maxD-cfg.minD)*(i/Math.max(1,cfg.guards-1)) + rand(-3,3));
+    var shielded = i<cfg.shielded;
+    var g=makeGuard(sx, +sz.toFixed(1), shielded ? {hp:2, color:'#4a4f58', hat:'#30343c'} : {hp:1, color:(i%2?'#5a4030':'#3f4a34'), hat:'#20262c'});
+    if(shielded) g.dataset.armor='1';
+    if(i%cfg.patrolEvery===0) g.setAttribute('tmove','type:linear; ampx:'+rand(1.5,3.5).toFixed(1)+'; speed:'+rand(0.35,0.7).toFixed(2)+'; phase:'+rand(0,6.28).toFixed(2));
+  }
+  clearWarLoop(); war.loop=setInterval(warTick, cfg.fireInt); updateHUD(); }
+function advanceWarStage(){ if(!war) return; war.stage++; war.hpMe=Math.min(7, war.hpMe+2);
+  centerMsg('🎯 '+war.stage+'단계! 적 증원','#ffd23f'); toast('🎯 '+war.stage+'단계 — 생명 +2, 적 증원!');
+  tone(700,0,0.12,'square',0.14); tone(1050,0,0.14,'square',0.12);
+  setTimeout(function(){ if(war && !war.over && playing) setupWarStage(); }, 900); }
 function warTick(){ if(!war||war.over||!playing) return;
   var gs=document.querySelectorAll('.guard'), alive=[]; for(var i=0;i<gs.length;i++){ if(!gs[i].dataset.dead) alive.push(gs[i]); }
   if(!alive.length) return;
-  if(Math.random() < 0.5){ guardShoot(alive[Math.floor(Math.random()*alive.length)]); } }
+  if(Math.random() < (war.fireProb||0.5)){ guardShoot(alive[Math.floor(Math.random()*alive.length)]); } }
 function guardShoot(g){ if(!g||g.dataset.dead||!window.AFRAME) return; var wp=new AFRAME.THREE.Vector3(); try{ g.object3D.getWorldPosition(wp); }catch(e){ return; }
-  var S={x:wp.x, y:wp.y+0.25, z:wp.z}, T=camWorld(), v=rand(24,30);
+  var S={x:wp.x, y:wp.y+0.25, z:wp.z}, T=camWorld(), v=rand(war.vmin||24, war.vmax||30);
+  var dxz=Math.hypot(T.x-S.x, T.z-S.z); v=Math.max(v, Math.sqrt(dxz*(window.__grav||9.8))*1.12);   // 거리만큼 도달 보장
   var aim=ballisticAimWind(S,T,v,window.__grav,window.__wind); if(!aim) return;
   var n=Math.sqrt(aim.x*aim.x+aim.y*aim.y+aim.z*aim.z)||1; aim.x/=n; aim.y/=n; aim.z/=n;
   var err=0.06; aim.x+=rand(-err,err); aim.y+=rand(-err,err); aim.z+=rand(-err,err);
   muzzleFlash(S); fireBolt(S.x,S.y,S.z, aim.x,aim.y,aim.z, 0, {owner:'ai', speed:v}); }
 function warPlayerDamaged(){ if(!war||war.over) return; war.hpMe--; updateHUD();
-  if(war.hpMe<=0){ war.over=true; clearWarLoop(); endPlay('💀 작전 실패','적 '+war.down+'/'+war.total+' 제거', 200); } }
+  if(war.hpMe<=0){ war.over=true; clearWarLoop(); endPlay('💀 작전 실패','처치 '+war.kills+'명 ('+war.stage+'단계)', 200); } }
 function warWin(){ if(!war||war.over) return; war.over=true; clearWarLoop();
-  endPlay('🏆 작전 성공 — 전원 제거!','적 '+war.down+'/'+war.total+'  ·  남은 생명 '+hearts(war.hpMe), 900); }
+  endPlay('🏆 작전 성공 — 전 단계 클리어!','처치 '+war.kills+'명  ·  남은 생명 '+hearts(war.hpMe), 900); }
 function clearWarLoop(){ if(war && war.loop){ clearInterval(war.loop); war.loop=null; } }
 
 /* ===== 입력/모드 ===== 시점(마우스/자이로/헤드셋)으로 정중앙 조준, 발사버튼 꾹=충전→떼서 발사 */

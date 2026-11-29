@@ -10,7 +10,11 @@
   - PC: 마우스로 조준(레티클이 커서 대체·`body.aiming{cursor:none}`), 스페이스/좌클릭 → `fireAim()`→`fireNDC(aim)`. **중요: THREE는 `raycaster.ray.direction`**(raycaster.direction 아님).
   - 모바일: 기기 기울임(자이로 `deviceorientation`→aim, iOS 권한 `enableGyro`) + 🚀 발사 버튼 `fireAim`. 자이로 없으면 빈곳 탭(`__vrTapAt`)이 탭 지점 조준·발사 폴백. 함선 탭=그 함선 방향 `fireAtEnemy`.
   - VR: 컨트롤러 트리거 `gun.fire`→`fireFromController(el)`(컨트롤러 forward). 스틱 `thumbstickmoved`→`__gunStick`(이동).
-- **코크핏 HUD(DOM)**: 레티클(조준점, `updateReticle`로 aim 위치 이동; 발사 시 `pulseReticle`) + 모서리 프레임 → 1인칭 조종석. `showCockpit(on)`.
+- **비행기 모드(조종석·뱅크·제트 HUD)**:
+  - 내 전투기 `player-ship` 컴포넌트(노즈·캐노피·날개·엔진 글로우)를 a-camera 자식으로 부착 → 1인칭 시야. `showCockpit`에서 표시/숨김. 날개 끝(`__shipTips`)에 발사 머즐 섬광(`spawnFlash`→boom). 미사일은 코크핏 중앙에서 정확 발사(조준 정확도 유지).
+  - 뱅크-인투-턴: `rig`(위치) 안에 `#viewRoll`(롤·피치) 노드, 그 안에 a-camera. moveLoop에서 좌우=롤·상하=피치 목표를 lerp. 시점 약하게(viewRoll)·내 기체 크게(playerShip). VR 0.35배. `recenter`가 리셋. `window.__bankZ/__bankX` 노출.
+  - 제트 HUD(DOM, `#cockpit` 안): 캐노피 비네트+대시보드, 인공수평선/피치 사다리(롤·피치), 상단 방위 테이프, 좌 SPD·우 ALT, 적 락온 브라켓 풀(화면 투영·거리 스케일·조준 최근접 락온)+리드 서클. `window.__updateJetHUD`를 moveLoop에서 매 프레임 호출.
+- **코크핏 레티클**: 조준점(`updateReticle`로 aim 위치 이동; 발사 시 `pulseReticle`) + 모서리 프레임.
 - **격추 연출**: 흰색 축소 → **함선 파괴**(폭발 버스트+머즐 플래시 + `debris` 컴포넌트 발광 파편 7개 흩어짐, 변주색).
 - **사운드(GUNAUDIO)**: 발사=레이어드 리얼 캐넌/총성(`shot`), **처치=레이어드 폭발음**(`hit`→`_explosion`: 트랜지언트 크랙+저역 붐+노이즈 바디 스윕+크래클, onBeat 강화), 피격/도달=`playerHurt`(저역 thud). 120BPM A단조 펜타토닉 음악 리듬 베드(샘플 우선+합성 폴백), 리버브/컴프/리미터 버스. 비트가 스폰·연출 구동(`onBeat`), 온비트 채점=오디오 클럭(`beatInfo`).
 - **레벨(10단계)**: 적 10기 격추=승급(`KILLS_PER`). 레벨별 `LV[]` 테이블(속도/동시수 maxE/슈터확률/동시2기 dbl/탄속 bull/스폰간격 every) 점증. L1~2 적탄 없음·느린 적으로 쉬운 시작, L3 적탄 등장… L10 최종. 승급 시 생명 +1(최대 6)·점수 보너스·배너로 기능 안내. HUD에 'LV n  k/10'. 75초 타이머 없음 → 생명 소진 또는 L10 클리어로 종료(`endGame(win)`/`winGame`).
