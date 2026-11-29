@@ -121,6 +121,9 @@ const get = (p, fn) => p.evaluate(fn);
   const livesAfterLv = await get(page, () => window.__GUN_TEST__.lives);
   check('승급 보너스 생명 +1', livesAfterLv === lv1lives + 1, `b=${lv1lives} a=${livesAfterLv}`);
   check('레벨2 maxEnemies 증가', await get(page, () => window.__GUN_TEST__.maxEnemies >= 3));
+  // 승급 직후 ~3초 설명 포즈: 비트가 와도 스폰하지 않음
+  await page.evaluate(() => { window.__GUN_TEST__.beat(); window.__GUN_TEST__.beat(); });
+  check('승급 직후 설명 포즈(스폰 정지)', await get(page, () => window.__GUN_TEST__.nEnemies === 0), 'n=' + await get(page, () => window.__GUN_TEST__.nEnemies));
 
   console.log('\n── 아날로그 조이스틱 이동 ──');
   await page.evaluate(() => { window.__GUN_TEST__.recenter(); window.__GUN_TEST__.setJoy(1, 0); });
