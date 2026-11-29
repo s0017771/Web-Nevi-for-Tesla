@@ -86,13 +86,13 @@ if(window.AFRAME){
   });
   /* 탄착 확대 뷰(스코프): 메인 렌더 후 두 번째 카메라로 우상단 작은 뷰포트에 탄착점을 확대 렌더 */
   AFRAME.registerComponent('scope',{
-    init:function(){ this.active=false; this.cam=new THREE.PerspectiveCamera(15,1,0.1,1500); this.target=new THREE.Vector3(); this._p=new THREE.Vector3(); window.__scope=this; },
-    show:function(f){ this.target.set(f.x,f.y,f.z); this.active=true; },
+    init:function(){ this.active=false; this.cam=new THREE.PerspectiveCamera(12,1,0.1,1500); this.target=new THREE.Vector3(); this._p=new THREE.Vector3(); this.fov=12; window.__scope=this; },
+    show:function(f, fov){ this.target.set(f.x,f.y,f.z); if(fov) this.fov=fov; this.active=true; },
     hide:function(){ this.active=false; },
     tock:function(){ if(!this.active) return; var se=this.el, r=se.renderer, main=se.camera; if(!r||!main) return;
       main.getWorldPosition(this._p); this.cam.position.copy(this._p); this.cam.up.set(0,1,0); this.cam.lookAt(this.target); this.cam.updateMatrixWorld();
       var W=se.clientWidth||window.innerWidth, H=se.clientHeight||window.innerHeight, sw=Math.round(Math.min(W,H)*0.34), m=14;
-      this.cam.aspect=1; this.cam.updateProjectionMatrix();
+      this.cam.aspect=1; this.cam.fov=this.fov; this.cam.updateProjectionMatrix();
       try{ r.setScissorTest(true); r.setViewport(W-sw-m, H-m-sw, sw, sw); r.setScissor(W-sw-m, H-m-sw, sw, sw); r.clearDepth(); r.render(se.object3D, this.cam);
         r.setScissorTest(false); r.setViewport(0,0,W,H); }catch(e){ this.active=false; try{ r.setScissorTest(false); r.setViewport(0,0,W,H); }catch(e2){} } }
   });
@@ -382,15 +382,18 @@ function showImpactMarker(pos){ var e=document.createElement('a-entity'); e.setA
     '<a-sphere radius="0.09" position="0 0.03 0" material="shader:flat; color:#ffd23f"></a-sphere>';
   e.setAttribute('position', pos.x.toFixed(2)+' '+(pos.y+0.02).toFixed(2)+' '+pos.z.toFixed(2)); scene.appendChild(e);
   setTimeout(function(){ if(e.parentNode) e.parentNode.removeChild(e); }, 2900); }
-window.__playerMissLand=function(pos){ if(!pointerMode()||GMODE==='vr'||!window.AFRAME||!playing) return;
+window.__playerMissLand=function(pos){ if(GTYPE!=='duel'||GMODE==='vr'||!window.AFRAME||!playing) return;   // 대전 전용(전쟁 제외: 렉 방지)
+  var ref=nearestTargetPos(pos); if(!ref) return;                     // 적(과녁)이 있어야 주변을 보여줌
   showImpactMarker(pos);
-  var ref=nearestTargetPos(pos);
-  if(window.__scope) window.__scope.show(pos);
+  // 확대뷰는 적을 중심으로 — 거리에 따라 배율(FOV) 조절(적 크기는 물리대로 유지)
+  var P=aimWorld(); P=P?P.s:{x:0,y:1.6,z:0}; var D=Math.max(6, Math.hypot(ref.x-P.x, ref.y-P.y, ref.z-P.z));
+  var fov=Math.max(5, Math.min(22, 2*Math.atan(3.4/D)*180/Math.PI));
+  if(window.__scope) window.__scope.show({x:ref.x,y:ref.y,z:ref.z}, fov);
   var W=window.innerWidth, H=window.innerHeight, sw=Math.round(Math.min(W,H)*0.34), m=14;
   var fr=document.getElementById('scopeFrame'); if(fr){ fr.style.width=sw+'px'; fr.style.height=sw+'px'; fr.style.top=m+'px'; fr.style.right=m+'px'; fr.classList.add('on'); }
-  var lbl=document.getElementById('scopeLbl'); if(lbl) lbl.textContent = (ref && ref.d<12) ? ('🔭 '+adjustText(pos,ref)) : '🔭 탄착';
+  var lbl=document.getElementById('scopeLbl'); if(lbl) lbl.textContent = '🔭 '+adjustText(pos,ref);
   if(_scopeTimer) clearTimeout(_scopeTimer);
-  _scopeTimer=setTimeout(hideScope, 2800); };
+  _scopeTimer=setTimeout(hideScope, 2600); };
 function hideScope(){ if(window.__scope) window.__scope.hide(); var f=document.getElementById('scopeFrame'); if(f) f.classList.remove('on'); }
 
 /* ===== 발사 ===== */
