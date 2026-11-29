@@ -15,9 +15,9 @@ function GVS(name, variant){ try{ return window.GUNVIZ ? (name==='enemy'?GUNVIZ.
 if(window.AFRAME){
   /* ── 곡선 항로: 깊이(z)에 따라 중심선이 좌우·상하로 휘는 공간 곡선(멀수록 크게, 가까우면 0).
      시간에 따라 완만히 흐른다. 멀리 있는 터널·적이 곡선으로 다가오고 가까이 올수록 화면 중앙으로 펴짐. */
-  var CURVE_BEND=7.5;
+  var CURVE_BEND=11.5;                                   // 진폭 ↑ (더 다이내믹)
   function curveCenter(z, t){
-    var ph = t*0.00042 - z*0.085;                       // 공간(z)+시간 위상 → S자 곡선이 흐름
+    var ph = t*0.00066 - z*0.11;                         // 시간·공간 주기 ↑ → 더 굽이치는 S자
     var cx = Math.sin(ph)*0.62 + Math.sin(ph*0.5+1.1)*0.38;
     var cy = Math.sin(ph*0.72+2.0)*0.46 + Math.sin(ph*0.33+0.4)*0.2;
     var df = (-z)/46; df = df<0?0:(df>1?1:df); df=df*df;  // 가까이(z→0) 0 → 중앙, 멀수록 휨
@@ -545,7 +545,7 @@ function moveLoop(){ var mx=clampN(joyVec.x+keyVec.x,-1,1), my=clampN((-joyVec.y
     off.x=clampN(off.x+mx*sp,-LIMX,LIMX); off.y=clampN(off.y+my*sp,LIMY_DN,LIMY_UP); applyRig(); }
   // 곡선 항로를 따라 시점 미세 뱅크(비VR). 멀리 터널이 휘는 방향으로 살짝 기울임.
   try{ if(window.__gunPlaying && rig && rig.object3D && window.__curveCenter && !(scene.is&&scene.is('vr-mode'))){
-    var cc=window.__curveCenter(-32, performance.now()); rig.object3D.rotation.z=clampN(-cc.x*0.014,-0.08,0.08);
+    var cc=window.__curveCenter(-32, performance.now()); rig.object3D.rotation.z=clampN(-cc.x*0.006,-0.05,0.05);
   } }catch(e){}
   requestAnimationFrame(moveLoop); }
 requestAnimationFrame(moveLoop);
