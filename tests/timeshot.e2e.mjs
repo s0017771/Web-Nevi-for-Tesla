@@ -39,44 +39,61 @@ async function main() {
   check('페이지 에러 없음(초기)', errors.length === 0, errors.join(' | '));
 
   // ── 2) 게임 흐름: 시작/스폰/처치/점수 ──
-  console.log('\n[게임 로직]');
+  console.log('\n[게임 로직 / 1단계]');
   await page.evaluate(() => window.__SHOT_TEST__.start());
   check('시작 후 playing=true', await page.evaluate(() => window.__SHOT_TEST__.playing));
   check('시작 시 생명=3', await page.evaluate(() => window.__SHOT_TEST__.lives) === 3);
-  check('시작 시 점수=0', await page.evaluate(() => window.__SHOT_TEST__.score) === 0);
-
-  await page.evaluate(() => { for (let i = 0; i < 4; i++) window.__SHOT_TEST__.spawnEnemy(); });
-  const nE = await page.evaluate(() => window.__SHOT_TEST__.nEnemies);
-  check('적 스폰됨(>=1)', nE >= 1, 'n=' + nE);
+  check('시작 시 탄약=15', await page.evaluate(() => window.__SHOT_TEST__.ammo) === 15);
+  check('1단계: 지형지물 배치됨(>=8)', await page.evaluate(() => window.__SHOT_TEST__.nObstacles) >= 8);
+  check('1단계: 적 병사 9명', await page.evaluate(() => window.__SHOT_TEST__.nSoldiers) === 9, 'n=' + await page.evaluate(() => window.__SHOT_TEST__.nSoldiers));
+  check('1단계: 대장 존재', await page.evaluate(() => window.__SHOT_TEST__.hasBoss));
 
   const scoreBefore = await page.evaluate(() => window.__SHOT_TEST__.score);
   await page.evaluate(() => window.__SHOT_TEST__.killOne());
   const scoreAfter = await page.evaluate(() => window.__SHOT_TEST__.score);
-  check('처치 시 점수 +1', scoreAfter === scoreBefore + 1, `${scoreBefore}->${scoreAfter}`);
+  check('병사 처치 시 점수 +1', scoreAfter === scoreBefore + 1, `${scoreBefore}->${scoreAfter}`);
 
-  // 내 총알 발사 → mybullet 생성 (적과 동일: 주황빨강 머리 자식 포함)
+  // 내 총알 발사 → mybullet 생성 + 탄약 감소 (적과 동일: 주황빨강 머리)
+  const ammoBefore = await page.evaluate(() => window.__SHOT_TEST__.ammo);
   await page.evaluate(() => window.__SHOT_TEST__.myShoot());
   check('내 총알 발사됨(mybullet>=1)', await page.evaluate(() => window.__SHOT_TEST__.nMine) >= 1);
+  check('발사 시 탄약 1 감소', await page.evaluate(() => window.__SHOT_TEST__.ammo) === ammoBefore - 1);
   check('내 총알 머리가 적과 동일(GFX.tracerHead #ff7a3c)', await page.evaluate(() => {
     const b = document.querySelector('.mybullet'); const hd = b && b.querySelector('a-image');
     return !!(hd && hd.getAttribute('src') === window.GFX.tracerHead('#ff7a3c'));
   }));
 
-  // 적 발사 → 총알 생성
+  // 적 발사 → 총알 생성(사거리/LOS 통과 시)
   await page.evaluate(() => { window.__SHOT_TEST__.spawnEnemy(); window.__SHOT_TEST__.shootAtPlayer(); });
   check('적 총알 생성됨(bullet>=1)', await page.evaluate(() => window.__SHOT_TEST__.nBullets) >= 1);
 
-  // ── 2.5) 난이도 웨이브 / 중앙에임 사격 / 화면클릭 비사격 / 스프라이트 ──
-  console.log('\n[웨이브/사격/스프라이트]');
-  const m0 = await page.evaluate(() => window.__SHOT_TEST__.maxEnemies);
-  await page.evaluate(() => window.__SHOT_TEST__.ramp(22));
-  const m1 = await page.evaluate(() => window.__SHOT_TEST__.maxEnemies);
-  check('시간 경과로 최대 적 수 증가', m1 > m0, `${m0}->${m1}`);
+  // ── 2.5) 엄폐(LOS)/탄약소진/대장HP·승리/중앙에임/화면탭 ──
+  console.log('\n[엄폐·탄약·대장·사격]');
+  // 시야차단(LOS): 벽 뒤(z=-7 벽) 경유 경로는 막혀야
+  check('엄폐물 뒤 시야 차단(losBlocked=true)', await page.evaluate(() => window.__SHOT_TEST__.los(-1.6, 1.5, -12, -1.6, 1.5, 0) === true));
+  check('열린 통로는 시야 열림(losBlocked=false)', await page.evaluate(() => window.__SHOT_TEST__.los(3.5, 1.5, -4, 3.5, 1.5, 0) === false));
+  check('지형지물 충돌 판정(hitObstacle)', await page.evaluate(() => window.__hitObstacle(-1.6, -7) === true && window.__hitObstacle(3.5, -3) === false));
 
-  // 중앙 +에임(카메라 정면) 발사 경로 (헤드리스는 A-Frame 카메라 없어 실제 발사는 기기 확인)
+  // 대장: 3발 필요 + 처치 시 승리
+  await page.evaluate(() => window.__SHOT_TEST__.start());
+  const hp0 = await page.evaluate(() => window.__SHOT_TEST__.bossHp);
+  await page.evaluate(() => window.__SHOT_TEST__.killOne()); // 병사 하나(승리에 영향 없음)
+  check('대장 HP=3 시작', hp0 === 3, 'hp=' + hp0);
+  await page.evaluate(() => window.__killEnemy(document.querySelector('.boss')));
+  check('대장 1발로는 안 죽음(hp 감소)', await page.evaluate(() => window.__SHOT_TEST__.bossHp) === 2 && await page.evaluate(() => window.__SHOT_TEST__.playing));
+  await page.evaluate(() => window.__SHOT_TEST__.killBoss());
+  check('대장 처치 → 작전 성공(승리)', await page.evaluate(() => window.__SHOT_TEST__.result) === 'win' && !(await page.evaluate(() => window.__SHOT_TEST__.playing)));
+
+  // 탄약 소진 시 발사 불가
+  await page.evaluate(() => { window.__SHOT_TEST__.start(); for (let i = 0; i < 15; i++) window.__SHOT_TEST__.myShoot(); });
+  const ammo0 = await page.evaluate(() => window.__SHOT_TEST__.ammo);
+  const mineAt0 = await page.evaluate(() => window.__SHOT_TEST__.nMine);
+  await page.evaluate(() => window.__SHOT_TEST__.myShoot());
+  check('탄약 0이면 발사 불가', ammo0 === 0 && await page.evaluate(() => window.__SHOT_TEST__.nMine) === mineAt0, 'ammo=' + ammo0);
+
+  // 중앙 +에임 발사 경로 / 화면 탭 비사격
   check('중앙에임 발사 경로 존재(__fireFromCamera)', await page.evaluate(() => typeof window.__fireFromCamera === 'function'));
-
-  // 화면 탭으로는 사격되지 않음(__vrTapAt no-op)
+  await page.evaluate(() => window.__SHOT_TEST__.start());
   const beforeTap = await page.evaluate(() => window.__SHOT_TEST__.nMine);
   await page.evaluate(() => window.__vrTapAt(100, 100, {}, null, { ray: { origin: {}, direction: {} } }));
   check('화면 탭은 사격 안 함(중앙에임만)', await page.evaluate(() => window.__SHOT_TEST__.nMine) === beforeTap);
