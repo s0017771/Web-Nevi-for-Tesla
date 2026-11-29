@@ -289,6 +289,15 @@ window.SND = (function () {
       var n2 = noiseSrc(ctx), bp2 = biq(ctx, "bandpass", 900, 1.5), g2 = ctx.createGain(); n2.connect(bp2); bp2.connect(g2); g2.connect(bus.out); env(g2.gain, t0 + 0.004, 0.12, 0.001, t0 + 0.03); n2.start(t0, Math.random()*1.5); n2.stop(t0 + 0.04);
     } catch (e) {}
   }
+  // 재장전/탄약 보급 "철컥-철컥" — 기계식 더블 클릭(노이즈)
+  function reload() {
+    try { init(); if (!ctx || !bus) return; var t0 = ctx.currentTime + 0.001;
+      for (var k = 0; k < 2; k++) { var tt = t0 + k * 0.11;
+        var n = noiseSrc(ctx), bp = biq(ctx, "bandpass", k ? 1400 : 2200, 1.1), g = ctx.createGain(); n.connect(bp); bp.connect(g); g.connect(bus.out); env(g.gain, tt, 0.22, 0.001, tt + 0.03); b_sendVerb(g, 0.1); n.start(tt, Math.random()*1.5); n.stop(tt + 0.05);
+      }
+    } catch (e) {}
+  }
+  function b_sendVerb(node, amt){ try{ if(bus) bus.sendVerb(node, amt); }catch(e){} }
   function gameStart() {
     try { init(); if (!ctx || !bus) return; var t0 = ctx.currentTime + 0.001;
       var n = noiseSrc(ctx), bp = biq(ctx, "bandpass", 500, 1.2), g = ctx.createGain();
@@ -388,7 +397,7 @@ window.SND = (function () {
     init: init, resume: resume, out: out, sendVerb: sendVerb,
     playerShot: function () { playLive("playerShot"); }, enemyShot: function (dist) { playLive("enemyShot", { dist: dist }); },
     enemyDeath: function () { playLive("enemyDeath"); }, playerHit: function () { playLive("playerHit"); }, whizz: function (pan) { playLive("whizz", { pan: pan }); },
-    spawnCue: spawnCue, dryFire: dryFire, gameStart: gameStart, gameOver: gameOver, startAmbience: startAmbience, stopAmbience: stopAmbience, setTension: setTension, renderOffline: renderOffline, renderAmbience: renderAmbience
+    spawnCue: spawnCue, dryFire: dryFire, reload: reload, gameStart: gameStart, gameOver: gameOver, startAmbience: startAmbience, stopAmbience: stopAmbience, setTension: setTension, renderOffline: renderOffline, renderAmbience: renderAmbience
   };
 })();
 </script>
@@ -423,7 +432,9 @@ if(window.AFRAME){
       if(this._z.lengthSq()<1e-6){ this._z.set(0,1,0).addScaledVector(v,-v.y); } this._z.normalize();
       this._y.crossVectors(this._z, v).normalize(); this._m.makeBasis(v, this._y, this._z);
       this.el.object3D.quaternion.setFromRotationMatrix(this._m); },
-    tick:function(t,dt){ if(!window.__shotPlaying) return; var ts=window.__timeScale||0.08; var k=(dt||16)/1000*ts; // 내 총알도 적과 동일한 시간물리(멈추면 거의 정지)
+    tick:function(t,dt){ if(!window.__shotPlaying) return; var ts=window.__timeScale||0.08;
+      // 내 총알: 멈춰 있어도 날아가게(0.8~1.0, 살짝 슬로모만). 적 총알: 시간정지로 회피 가능(순수 ts)
+      var k=(dt||16)/1000*(this.data.mine ? (0.8+0.2*ts) : ts);
       var p=this.el.object3D.position; p.x+=this.data.dx*this.data.speed*k; p.y+=this.data.dy*this.data.speed*k; p.z+=this.data.dz*this.data.speed*k;
       var _cam=this.el.sceneEl.camera; if(_cam) this.orient(_cam);
       if(window.__blockedAt && this._age++>0 && window.__blockedAt(p.x,p.y,p.z)){ if(this.el.parentNode) this.el.parentNode.removeChild(this.el); return; } // 엄폐물에 막힘(첫 틱은 유예: 자기 엄폐에 안 막히게)
@@ -470,6 +481,12 @@ if(window.AFRAME){
   #mfire:active{background:#ff5a5a}
   #mcenter{display:none;background:#1b2433cc;color:#cfe0ff}
   #mctl.touch #mcenter{display:block}
+  /* 화면 고정 HUD (탄약/생명/대장) — VR 밖에서 항상 보임 */
+  #dhud{display:none;position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:11;
+    background:#0b0f17d8;border:1px solid #2a3545;border-radius:12px;padding:7px 14px;
+    color:#eaf3ff;font-size:.86rem;font-weight:bold;white-space:nowrap;text-shadow:0 1px 3px #000;pointer-events:none}
+  #dhud.show{display:block}
+  #dhud b.lo{color:#ff6a6a}
   /* A-Frame 'VR 입장' 버튼을 우상단으로 (발사 버튼과 겹침 방지) */
   .a-enter-vr, .a-enter-ar{ top:12px !important; right:12px !important; bottom:auto !important; left:auto !important }
 </style>
@@ -519,6 +536,7 @@ if(window.AFRAME){
 
 <a href="index.html" class="back">← 메뉴</a>
 <div id="hint">움직이면 시간이 흐르고, 멈추면 느려져요 · 중앙 + 에임으로 조준 → 발사 · 🖥 WASD+발사버튼/스페이스 · 📱 조이스틱 이동·자이로 조준·발사 · 🥽 왼스틱 이동·오른트리거 발사(헤드 조준)</div>
+<div id="dhud"></div>
 <div id="mctl">
   <div id="mjoy"><div id="mknob"></div></div>
   <div id="mact"><button id="mcenter">⟳ 정면</button><button id="mfire">● 발사</button></div>
@@ -574,7 +592,8 @@ function updateHUD(){ var sc=document.getElementById('scoreT');
   document.getElementById('livesT').setAttribute('ktext','value', lives>0?('생명 '+'❤'.repeat(lives)):'💀');
   var ind=document.getElementById('timeInd'); var alive=document.querySelectorAll('.enemy').length;
   var bossTxt = bossEl&&!bossEl.dataset.dead ? ('대장 '+'❤'.repeat(Math.max(0,parseInt(bossEl.dataset.hp||'0',10)))) : '대장 처치!';
-  ind.setAttribute('ktext','value','적 '+alive+'  ·  '+bossTxt); }
+  ind.setAttribute('ktext','value','적 '+alive+'  ·  '+bossTxt);
+  var dh=document.getElementById('dhud'); if(dh){ dh.innerHTML='탄약 <b class="'+(ammo<=3?'lo':'')+'">'+ammo+'/'+AMMO0+'</b> · 생명 '+(lives>0?'❤'.repeat(lives):'💀')+' · 적 '+alive+' · '+bossTxt; } }
 function flash(){ var d=document.getElementById('dmg'); if(!d) return; d.setAttribute('material','opacity',0.5); setTimeout(function(){ d.setAttribute('material','opacity',0); },150); }
 
 function spawnEnemy(){ if(!window.__shotPlaying) return; if(document.querySelectorAll('.enemy').length>=(window.__diff.maxEnemies||4)) return;
@@ -618,7 +637,7 @@ window.__playerShoot=function(sx,sy,sz,dx,dy,dz){ if(!window.__shotPlaying) retu
   // 총구 앞쪽으로 0.45m 전진시켜 스폰 → 엄폐물에 바짝 붙어 쏴도 자기 엄폐에 즉시 막히지 않음
   var bx=sx+dx*0.45, by=sy+dy*0.45, bz=sz+dz*0.45;
   b.setAttribute('position', bx.toFixed(3)+' '+by.toFixed(3)+' '+bz.toFixed(3));
-  b.setAttribute('bullet','dx:'+dx.toFixed(3)+'; dy:'+dy.toFixed(3)+'; dz:'+dz.toFixed(3)+'; speed:8.5; mine:true');
+  b.setAttribute('bullet','dx:'+dx.toFixed(3)+'; dy:'+dy.toFixed(3)+'; dz:'+dz.toFixed(3)+'; speed:13; mine:true');
   if(tex('tracer')) b.setAttribute('src', GFX.tracer()); field.appendChild(b); bulletHead(b, '#ff7a3c', 0.3); }; // 적과 동일한 주황빨강
 function enemyBurst(el, big){ var px=0,py=1,pz=-5; try{ var v=new AFRAME.THREE.Vector3(); el.object3D.getWorldPosition(v); px=v.x; py=v.y+0.15; pz=v.z; }catch(e){}
   if(tex('impact')) burst(GFX.impact(), px.toFixed(2), py.toFixed(2), pz.toFixed(2), big?1.4:1.1, big?320:360, big?2.6:2.6); }
@@ -662,6 +681,10 @@ window.__moveVec={x:0,z:0}; window.__turnRate=0;
 (function moveSystem(){ var rigEl=document.getElementById('rig'); var last=performance.now();
   function loop(now){ var dt=Math.min(0.05,(now-last)/1000); last=now;
     try{ if(window.__shotPlaying && rigEl && rigEl.object3D && scene.camera && window.THREE){
+      // 탄약 보급 상자 수거(근접 시)
+      if(window.__ammoBoxes && window.__ammoBoxes.length){ var pp=rigEl.object3D.position;
+        for(var ai=window.__ammoBoxes.length-1; ai>=0; ai--){ var ab=window.__ammoBoxes[ai]; var ddx=pp.x-ab.x, ddz=pp.z-ab.z;
+          if(ddx*ddx+ddz*ddz < 1.6){ window.__ammoBoxes.splice(ai,1); if(ab.el.parentNode) ab.el.parentNode.removeChild(ab.el); if(window.__collectAmmo) window.__collectAmmo(ab.amt); } } }
       // 시야 회전(VR 왼스틱 좌우)
       var tr=window.__turnRate||0; if(tr) rigEl.object3D.rotation.y -= tr*1.8*dt;
       // 이동(카메라 기준) + 지형지물 충돌(지그재그 강제) + 복도 경계
@@ -736,7 +759,17 @@ function clearField(){ var xs=document.querySelectorAll('.enemy,.bullet'); for(v
 var spawner=null;
 
 /* ═══════════ 1단계: 50m 직선 침투 — 지형지물(지그재그·엄폐) + 적 9 + 대장 1 ═══════════ */
-function clearStage(){ var xs=document.querySelectorAll('.obstacle'); for(var i=0;i<xs.length;i++) if(xs[i].parentNode) xs[i].parentNode.removeChild(xs[i]); window.__obstacles=[]; bossEl=null; }
+window.__ammoBoxes=[];
+function clearStage(){ var xs=document.querySelectorAll('.obstacle,.ammobox'); for(var i=0;i<xs.length;i++) if(xs[i].parentNode) xs[i].parentNode.removeChild(xs[i]); window.__obstacles=[]; window.__ammoBoxes=[]; bossEl=null; }
+window.__collectAmmo=function(amt){ ammo=Math.min(99, ammo+(amt||0)); updateHUD(); if(window.SND&&SND.reload) SND.reload();
+  var dh=document.getElementById('dhud'); if(dh){ dh.style.borderColor='#2ec27e'; setTimeout(function(){ dh.style.borderColor=''; },500); } };
+function spawnAmmoBox(x,z,amt){ var e=document.createElement('a-box'); e.setAttribute('class','ammobox'); e.dataset.amt=amt;
+  e.setAttribute('width','0.5'); e.setAttribute('height','0.5'); e.setAttribute('depth','0.5');
+  e.setAttribute('material','shader:flat; color:#2ec27e'); e.setAttribute('position', x+' 0.5 '+z);
+  e.setAttribute('animation__b','property: object3D.position.y; dir:alternate; loop:true; dur:900; from:0.42; to:0.64');
+  e.setAttribute('animation__r','property: rotation; loop:true; dur:3200; easing:linear; to: 0 360 0');
+  var lab=document.createElement('a-entity'); lab.setAttribute('ktext','value: ＋탄약 '+amt+'; color:#aef5c8; size:0.26'); lab.setAttribute('position','0 0.72 0'); lab.setAttribute('billboard',''); e.appendChild(lab);
+  field.appendChild(e); window.__ammoBoxes.push({el:e, x:x, z:z, amt:amt}); }
 function addObstacle(x,z,hw,hd,top){ window.__obstacles.push({x:x,z:z,hw:hw,hd:hd,top:top});
   var e=document.createElement('a-box'); e.setAttribute('class','obstacle');
   e.setAttribute('width',(hw*2)); e.setAttribute('depth',(hd*2)); e.setAttribute('height',top);
@@ -760,6 +793,8 @@ function buildStage(){ clearStage();
   addObstacle(-1.6,-35, 2.6,0.4, 2.1); addObstacle( 1.6,-41, 2.6,0.4, 2.1);
   // 엄폐용 상자
   addObstacle( 2.7,-11, 0.7,0.7, 1.9); addObstacle(-2.7,-24, 0.7,0.7, 1.9); addObstacle( 2.7,-37, 0.7,0.7, 1.9);
+  // 탄약 보급 상자(복도 중간, 약간 위험한 열린 쪽에 배치 — 주우면 +탄약)
+  spawnAmmoBox( 3.1,-13, 6); spawnAmmoBox(-3.1,-27, 6); spawnAmmoBox( 2.9,-39, 6);
   // 대장 진지 앞 중앙 바리케이드(좁게 — 측면 공략)
   addObstacle(0,-45, 1.3,0.5, 1.7);
   // 적 9 + 대장 1 (엄폐물 옆에서 통로를 노림)
@@ -776,6 +811,7 @@ function startGame(){ score=0; lives=3; ammo=AMMO0; gameT=0; window.__shotPlayin
   clearInterval(spawner); clearInterval(diffTimer); clearTimeout(ammoTimer);
   clearField(); clearStage(); resetPlayer(); buildStage(); updateHUD();
   document.getElementById('hud').setAttribute('visible',true);
+  var dh=document.getElementById('dhud'); if(dh) dh.classList.add('show');
   document.getElementById('startWrap').setAttribute('visible',false);
   document.getElementById('gameover').setAttribute('visible',false);
   document.getElementById('helpWrap').setAttribute('visible',false);
@@ -785,6 +821,7 @@ function showResult(title, sub){ window.__shotPlaying=false; clearInterval(spawn
   if(window.SND) SND.stopAmbience();
   var ret=document.getElementById('reticle'); if(ret) ret.setAttribute('visible',false);
   document.getElementById('hud').setAttribute('visible',false);
+  var dh=document.getElementById('dhud'); if(dh) dh.classList.remove('show');
   document.getElementById('goTitle').setAttribute('ktext','value',title);
   document.getElementById('finalScore').setAttribute('ktext','value',sub);
   document.getElementById('gameover').setAttribute('visible',true);
@@ -800,6 +837,7 @@ window.__SHOT_TEST__={ start:startGame, end:endGame, spawnEnemy:spawnEnemy, buil
   get playing(){return window.__shotPlaying}, get score(){return score}, get lives(){return lives}, get best(){return best},
   get ammo(){return ammo}, get ammoMax(){return AMMO0}, get nObstacles(){return window.__obstacles.length},
   get nSoldiers(){return document.querySelectorAll('.enemy:not(.boss)').length}, get hasBoss(){return !!(bossEl&&!bossEl.dataset.dead)}, get bossHp(){return bossEl?parseInt(bossEl.dataset.hp||'0',10):0},
+  get nAmmoBoxes(){return window.__ammoBoxes.length}, collectAmmo:function(a){ window.__collectAmmo(a); },
   get result(){return window.__lastResult||''},
   get nEnemies(){return document.querySelectorAll('.enemy').length}, get nBullets(){return document.querySelectorAll('.bullet').length}, get nMine(){return document.querySelectorAll('.mybullet').length},
   killOne:function(){ var e=document.querySelector('.enemy:not(.boss)'); if(e) window.__killEnemy(e); },

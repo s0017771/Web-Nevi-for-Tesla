@@ -47,6 +47,10 @@ async function main() {
   check('1단계: 지형지물 배치됨(>=8)', await page.evaluate(() => window.__SHOT_TEST__.nObstacles) >= 8);
   check('1단계: 적 병사 9명', await page.evaluate(() => window.__SHOT_TEST__.nSoldiers) === 9, 'n=' + await page.evaluate(() => window.__SHOT_TEST__.nSoldiers));
   check('1단계: 대장 존재', await page.evaluate(() => window.__SHOT_TEST__.hasBoss));
+  check('1단계: 탄약 보급상자 3개 배치', await page.evaluate(() => window.__SHOT_TEST__.nAmmoBoxes) === 3);
+  const aPre = await page.evaluate(() => window.__SHOT_TEST__.ammo);
+  await page.evaluate(() => window.__SHOT_TEST__.collectAmmo(6));
+  check('보급상자 수거 시 탄약 증가(+6)', await page.evaluate(() => window.__SHOT_TEST__.ammo) === aPre + 6);
 
   const scoreBefore = await page.evaluate(() => window.__SHOT_TEST__.score);
   await page.evaluate(() => window.__SHOT_TEST__.killOne());
