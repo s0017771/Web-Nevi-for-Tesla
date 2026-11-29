@@ -71,7 +71,7 @@ if(window.AFRAME){
       p.x+=d.dx*d.speed*k; p.y+=d.dy*d.speed*k; p.z+=d.dz*d.speed*k; this._life+=k;
       var es=document.querySelectorAll('.enemy:not([data-dead])');
       for(var i=0;i<es.length;i++){ es[i].object3D.getWorldPosition(this._v);
-        if(this._segDist(this._v, this._prev, p)<0.7){ if(typeof window.killEnemy==='function') window.killEnemy(es[i]); this._remove(); return; } }
+        if(this._segDist(this._v, this._prev, p)<0.5){ if(typeof window.killEnemy==='function') window.killEnemy(es[i]); this._remove(); return; } }
       if(this._life>2.6 || p.z<-46 || Math.abs(p.x)>34 || Math.abs(p.y)>34){ this._remove(); } },
     remove:function(){ if(this.el.getObject3D('m')) this.el.removeObject3D('m'); },
     _remove:function(){ if(this.el.getObject3D('m')) this.el.removeObject3D('m'); if(this.el.parentNode) this.el.parentNode.removeChild(this.el); }
@@ -310,7 +310,7 @@ window.__gunPlaying=false;
 var scene=document.querySelector('a-scene'), field=document.getElementById('field'), world=document.getElementById('world');
 var score=0, combo=0, maxCombo=0, lives=5, best=0, beatFallback=null, audioBeatSeen=false;
 var BEATMS=500;
-var level=1, kills=0, beatCount=0; var KILLS_PER=10, MAXLV=10;
+var level=1, kills=0, beatCount=0, levelPauseUntil=0; var KILLS_PER=10, MAXLV=10;
 /* 레벨별 난이도(1=쉬움 → 10=어려움). spd=함선 속도, maxE=동시 최대, shooter=적탄 발사 확률,
    dbl=한 비트에 2기 스폰 확률, bull=적탄 속도, every=스폰 간격(비트 수), feat=승급 안내 */
 var LV=[
@@ -368,18 +368,22 @@ var _banT=null;
 function showBanner(txt, ms){ var b=document.getElementById('banner'); if(!b) return;
   b.setAttribute('ktext','value',txt); b.setAttribute('visible',true);
   clearTimeout(_banT); _banT=setTimeout(function(){ b.setAttribute('visible',false); }, ms||2200); }
+function clearEnemiesBullets(){ var xs=document.querySelectorAll('.enemy,.bullet'); for(var i=0;i<xs.length;i++){ if(xs[i].parentNode) xs[i].parentNode.removeChild(xs[i]); } }
 function levelUp(){ level++;
   if(level>MAXLV){ winGame(); return; }
   kills=0; if(lives<6) lives++;                       // 승급 보너스: 생명 +1(최대 6)
   score+=100;                                          // 클리어 보너스
   if(window.GUNAUDIO){ GUNAUDIO.hit(true); }           // 승급 효과음
-  showBanner('LV '+level+' 돌입!\n'+curLV().feat, 2400);
+  clearEnemiesBullets();                               // 화면 정리(설명 읽는 동안 피해 없이)
+  levelPauseUntil=performance.now()+3200;              // ~3초 스폰 정지(설명 읽을 시간)
+  showBanner('LV '+level+' 돌입!\n'+curLV().feat, 3200);
   updateHUD();
 }
 
 /* 게임 비트: 음악 리듬 베드(GUNAUDIO.onBeat)가 구동. 레벨별 스폰 간격/동시수. 오디오 불가 시 setInterval 폴백 */
 function gameBeat(info){ audioBeatSeen=true; beatCount++;
   var dot=document.getElementById('beatDot'); if(dot){ dot.setAttribute('scale','1.6 1.6 1'); setTimeout(function(){ dot.setAttribute('scale','1 1 1'); },120); }
+  if(performance.now() < levelPauseUntil) return;              // 레벨 설명 읽는 동안 스폰 정지
   var L=curLV();
   if(beatCount % L.every === 0){ spawnEnemy(); if(Math.random()<L.dbl) setTimeout(spawnEnemy,210); }
 }
@@ -400,8 +404,8 @@ window.__gunEnemyShoot=function(enemyEl){ if(!window.__gunPlaying || enemyEl.dat
   var cp={x:0,y:1.6,z:0}; try{ var cv=new AFRAME.THREE.Vector3(); scene.camera.getWorldPosition(cv); cp={x:cv.x,y:cv.y,z:cv.z}; }catch(e){}
   var dx=cp.x-ep.x, dy=cp.y-ep.y, dz=cp.z-ep.z, d=Math.sqrt(dx*dx+dy*dy+dz*dz)||1;
   var ux=(dx/d).toFixed(3), uy=(dy/d).toFixed(3), uz=(dz/d).toFixed(3);
-  var b=document.createElement('a-entity'); b.setAttribute('class','bullet');     // 3D 발광 볼트(적 미사일)
-  b.setAttribute('bolt','color:#ff3b64; dx:'+ux+'; dy:'+uy+'; dz:'+uz);
+  var b=document.createElement('a-entity'); b.setAttribute('class','bullet');     // 3D 발광 볼트(적 미사일) — 노란계열
+  b.setAttribute('bolt','color:#ffb43c; dx:'+ux+'; dy:'+uy+'; dz:'+uz);
   b.setAttribute('position', ep.x.toFixed(2)+' '+ep.y.toFixed(2)+' '+ep.z.toFixed(2));
   b.setAttribute('incoming','dx:'+ux+'; dy:'+uy+'; dz:'+uz+'; speed:'+curLV().bull);
   field.appendChild(b); if(window.GUNAUDIO) GUNAUDIO.dryFire();
@@ -447,7 +451,8 @@ function startGame(){ score=0; combo=0; maxCombo=0; lives=5; level=1; kills=0; b
   if(!IS_TOUCH) document.body.classList.add('aiming'); else enableGyro();   // PC 커서 숨김 / 모바일 자이로
   document.getElementById('helpTxt').setAttribute('visible',false);
   clearField(); recenter();
-  showBanner('LV 1 돌입!\n'+curLV().feat, 2600);
+  levelPauseUntil=performance.now()+2800;              // 시작 시 L1 설명 읽을 시간
+  showBanner('LV 1 돌입!\n'+curLV().feat, 2800);
   // 음악 리듬 베드 시작 → onBeat가 스폰/비트연출 구동
   audioBeatSeen=false; clearInterval(beatFallback); beatFallback=null;
   if(window.GUNAUDIO){ GUNAUDIO.ensure(); GUNAUDIO.onBeat=function(info){ if(window.__gunPlaying) gameBeat(info); }; GUNAUDIO.music.start(120); }
@@ -574,8 +579,8 @@ var gyroOn=false, gyroBase=null;
 function handleOrient(e){ if(e.beta==null||e.gamma==null) return; gyroOn=true;
   if(!gyroBase) gyroBase={beta:e.beta, gamma:e.gamma};
   var db=e.beta-gyroBase.beta, dg=e.gamma-gyroBase.gamma;      // 기준 대비 기울임(도)
-  aim.x=clampN(dg/26, -0.95, 0.95);                           // 좌우 기울임(같은 방향)
-  aim.y=clampN(db/26, -0.9, 0.9);                             // 앞뒤 기울임(앞으로 숙이면 아래) — 상하 반전 수정
+  aim.x=clampN(dg/44, -0.95, 0.95);                           // 좌우 기울임 — 민감도 낮춤(÷44)
+  aim.y=clampN(db/16, -1.0, 1.0);                             // 상하 기울임 — 민감도·범위 높임(÷16, ±1.0)
   updateReticle();
 }
 function enableGyro(){ try{
