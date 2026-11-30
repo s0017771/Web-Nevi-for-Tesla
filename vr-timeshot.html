@@ -442,7 +442,7 @@ if(window.AFRAME){
       else { var cam=this.el.sceneEl.camera; if(cam && !this.el.dataset.dead){ cam.getWorldPosition(this._v); var cd=this._v.distanceTo(p);
           if(cd<0.27){ if(window.__playerHit) window.__playerHit(this.el); return; }
           if(cd<1.25 && !this._whizzed){ this._whizzed=1; if(window.SND) SND.whizz(Math.max(-1,Math.min(1,(p.x-this._v.x)*2))); } } }
-      if(Math.abs(p.x)>22||Math.abs(p.z)>24||p.y<-2||this.el.dataset.dead){ if(this.el.parentNode) this.el.parentNode.removeChild(this.el); } }
+      if((window.__bulletOut&&window.__bulletOut(p.x,p.y,p.z))||this.el.dataset.dead){ if(this.el.parentNode) this.el.parentNode.removeChild(this.el); } } // 복도(50m) 전체 커버
   });
   /* 시간정지 틴트: 멈출수록(저 timeScale) 화면에 차가운 블루 틴트가 짙어짐 → 슬로모 연출 */
   AFRAME.registerComponent('timetint',{
@@ -675,6 +675,8 @@ window.__blockedAt=function(x,y,z){ var o=window.__obstacles; for(var i=0;i<o.le
   if(y<=b.top && x>b.x-b.hw && x<b.x+b.hw && z>b.z-b.hd && z<b.z+b.hd) return true; } return false; };
 window.__losBlocked=function(x1,y1,z1,x2,y2,z2){ var n=24; for(var s=1;s<n;s++){ var t=s/n;
   if(window.__blockedAt(x1+(x2-x1)*t, y1+(y2-y1)*t, z1+(z2-z1)*t)) return true; } return false; };
+// 총알 소멸 경계 — 50m 복도 전체 커버(옛 아레나 ±24 버그 방지)
+window.__bulletOut=function(x,y,z){ return x>12||x<-12||z<-56||z>8||y<-2||y>8; };
 
 /* ===== 통합 이동: __moveVec(x=우측,z=전방) + __turnRate(좌우 시야회전). 모바일 조이스틱/VR 썸스틱/PC 공용 ===== */
 window.__moveVec={x:0,z:0}; window.__turnRate=0;

@@ -77,6 +77,10 @@ async function main() {
   check('엄폐물 뒤 시야 차단(losBlocked=true)', await page.evaluate(() => window.__SHOT_TEST__.los(-1.6, 1.5, -12, -1.6, 1.5, 0) === true));
   check('열린 통로는 시야 열림(losBlocked=false)', await page.evaluate(() => window.__SHOT_TEST__.los(3.5, 1.5, -4, 3.5, 1.5, 0) === false));
   check('지형지물 충돌 판정(hitObstacle)', await page.evaluate(() => window.__hitObstacle(-1.6, -7) === true && window.__hitObstacle(3.5, -3) === false));
+  // 총알 소멸 경계: 복도 깊숙한 곳(z=-30,-45)은 유효, 복도 밖(z=-60)만 소멸 (옛 ±24 버그 회귀 방지)
+  check('총알 경계: z=-30 유효(안 사라짐)', await page.evaluate(() => window.__bulletOut(0, 1.5, -30) === false));
+  check('총알 경계: z=-45(대장 근처) 유효', await page.evaluate(() => window.__bulletOut(0, 1.5, -45) === false));
+  check('총알 경계: 복도 밖(z=-60) 소멸', await page.evaluate(() => window.__bulletOut(0, 1.5, -60) === true));
 
   // 대장: 3발 필요 + 처치 시 승리
   await page.evaluate(() => window.__SHOT_TEST__.start());
